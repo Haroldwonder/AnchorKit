@@ -45,7 +45,7 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "keyring",
- "opentelemetry 0.21.0",
+ "opentelemetry 0.33.1",
  "opentelemetry-otlp",
  "proptest",
  "rand 0.8.8",
@@ -2357,18 +2357,16 @@ dependencies = [
 
 [[package]]
 name = "opentelemetry"
-version = "0.21.0"
+version = "0.33.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e32339a5dc40459130b3bd269e9892439f55b33e772d2a9d402a789baaf4e8a"
+checksum = "8c1f1a6ac9c875a4941e4c7c085b61e8f4daa326de03b4701768c3491a6ad9ee"
 dependencies = [
  "futures-core",
  "futures-sink",
- "indexmap 2.14.2",
  "js-sys",
- "once_cell",
  "pin-project-lite",
- "thiserror 1.0.69",
- "urlencoding",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
