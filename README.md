@@ -161,7 +161,6 @@ If you prefer the Stellar JavaScript SDK, use its contract invocation API instea
 
 ### Feature Documentation
 - **[docs/features/ANCHOR_INFO_DISCOVERY.md](./docs/features/ANCHOR_INFO_DISCOVERY.md)** - Anchor info discovery service (stellar.toml)
-- **[docs/features/ANCHOR_ADAPTER.md](./docs/features/ANCHOR_ADAPTER.md)** - Unified anchor adapter interface
 - **[docs/features/METADATA_CACHE.md](./docs/features/METADATA_CACHE.md)** - Metadata and capabilities caching
 - **[docs/features/REQUEST_ID_PROPAGATION.md](./docs/features/REQUEST_ID_PROPAGATION.md)** - Request ID tracking and tracing
 - **[docs/features/LOGGING.md](./docs/features/LOGGING.md)** - Observability: tracing spans, audit log, events
