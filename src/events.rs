@@ -332,3 +332,48 @@ pub struct SchemaRemoved {
     pub admin: Address,
     pub timestamp: u64,
 }
+
+/// Emitted when MaxPageSize is updated.
+#[contracttype]
+#[derive(Clone)]
+pub struct MaxPageSizeUpdated {
+    pub old: u32,
+    pub new: u32,
+    pub admin: Address,
+}
+
+/// Emitted when ReplayWindow is updated.
+#[contracttype]
+#[derive(Clone)]
+pub struct ReplayWindowUpdated {
+    pub old: u64,
+    pub new: u64,
+    pub admin: Address,
+}
+
+/// Emitted when ClockSkew is updated.
+#[contracttype]
+#[derive(Clone)]
+pub struct ClockSkewUpdated {
+    pub old: u64,
+    pub new: u64,
+    pub admin: Address,
+}
+
+/// Emitted when an anchor is reactivated.
+#[contracttype]
+#[derive(Clone)]
+pub struct AnchorReactivated {
+    pub anchor: Address,
+    pub admin: Address,
+    pub timestamp: u64,
+}
+
+/// Emitted when an anchor is removed.
+#[contracttype]
+#[derive(Clone)]
+pub struct AnchorRemoved {
+    pub anchor: Address,
+    pub admin: Address,
+    pub timestamp: u64,
+}

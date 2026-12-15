@@ -47,6 +47,22 @@ mod response_validator;
 /// Implements exponential backoff with a cap, jitter and a retryable-error
 /// predicate used by the transport layer.
 mod retry;
+/// Deterministic payload hashing for attestation signatures.
+mod deterministic_hash;
+/// Stellar.toml / SEP-1 domain validation.
+mod domain_validator;
+/// SEP-6 deposit/withdrawal exchange helpers.
+mod sep6;
+/// SEP-38 price/quote helpers.
+mod sep38;
+/// SEP-31 direct payments helpers.
+mod sep31;
+/// SEP-12 KYC/AML helpers.
+mod sep12;
+/// SEP-10 JWT verification helpers.
+mod sep10_jwt;
+/// Transaction state tracking for off-chain SDK.
+mod transaction_state_tracker;
 /// Typed storage keys for all contract state.
 ///
 /// Using an enum prevents typos in raw string literals and makes every

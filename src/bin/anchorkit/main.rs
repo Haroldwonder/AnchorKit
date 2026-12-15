@@ -199,6 +199,9 @@ enum Commands {
         /// Defaults to the ANCHORKIT_NETWORK env var, then "testnet".
         #[arg(long, value_parser = validate_network_arg)]
         network: Option<String>,
+        /// Timeout in seconds for the RPC call
+        #[arg(long, default_value = "10")]
+        timeout: u64,
     },
     /// Run contract tests
     Test {
@@ -353,8 +356,8 @@ fn main() {
         Commands::Quote { base, quote, amount, strategy, all_candidates, output, network } => {
             quote::run_quote(&base, &quote, amount, &strategy, all_candidates, &output, network.as_deref())
         }
-        Commands::Health { attestor, watch, interval, output, network } => {
-            health::run_health(attestor.as_deref(), watch, interval, &output, network.as_deref())
+        Commands::Health { attestor, watch, interval, output, network, timeout } => {
+            health::run_health(attestor.as_deref(), watch, interval, &output, network.as_deref(), timeout)
         }
         Commands::Test { pattern, verbose } => test::run_test(pattern.as_deref(), verbose),
         Commands::ExportAudit { format, output } => export_audit::run_export_audit(&format, &output),

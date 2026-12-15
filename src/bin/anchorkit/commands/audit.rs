@@ -184,7 +184,7 @@ fn fetch_audit_log_entry(log_id: u64) -> Option<AuditLogEntry> {
         Err(_) => None,
     };
 
-    let contract_addr = match contract_addr {
+    let _contract_addr = match contract_addr {
         Some(addr) => addr,
         None => {
             eprintln!("warning: invalid contract ID '{contract_id}'");

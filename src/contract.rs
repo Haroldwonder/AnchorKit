@@ -1,8 +1,3 @@
-use soroban_sdk::{
-    contract, contractimpl, contracttype, panic_with_error, symbol_short, Address, Bytes, BytesN,
-    Env, String, Symbol, Vec,
-};
-
 //! Soroban contract implementation for AnchorKit.
 //!
 //! This module hosts the `AnchorKitContract` entry point and all of its
@@ -10,6 +5,11 @@ use soroban_sdk::{
 //! private to the crate so the public API surface is the re-exports in
 //! [`crate::lib`]; the generated Soroban client is re-exported publicly for
 //! downstream consumers.
+
+use soroban_sdk::{
+    contract, contractimpl, contracttype, panic_with_error, symbol_short, Address, Bytes, BytesN,
+    Env, String, Symbol, Vec,
+};
 
 use crate::deterministic_hash::{compute_payload_hash, verify_payload_hash};
 use crate::domain_validator::validate_anchor_domain;
@@ -19,7 +19,7 @@ use crate::storage::{
     StorageKey,
     key_admin, key_counter, key_session_counter, key_quote_counter,
     key_audit_counter, key_anchor_list, key_clock_skew, key_health_threshold, key_replay_window,
-    key_audit_log_offset, key_total_count,
+    key_audit_log_offset, key_total_count, key_attestor_count, key_attestor_list,
 };
 
 // ---------------------------------------------------------------------------
@@ -27,11 +27,11 @@ use crate::storage::{
 // ---------------------------------------------------------------------------
 
 pub use crate::types::{
-    AnchorMetadata, AnchorServices, AssetInfo, Attestation, AttestationSchema, AuditLog,
-    CachedToml, CapabilitiesCache, CredentialPolicy, FiatCurrency, HealthStatus, MetadataCache,
-    OperationContext, Quote, RequestId, RoutingOptions, RoutingRequest, Session, StellarToml,
+    AnchorMetadata, AnchorServices, AssetInfo, Attestation, AttestationPage, AttestationSchema, AuditLog,
+    CachedToml, CapabilitiesCache, ContractConfig, ContractHealth, CredentialPolicy, FiatCurrency, HealthStatus, MetadataCache,
+    OperationContext, Quote, RequestId, RouteCandidate, RoutingOptions, RoutingRequest, Session, StellarToml,
     StoredCredential, TracingSpan,
-    SERVICE_DEPOSITS, SERVICE_WITHDRAWALS, SERVICE_QUOTES, SERVICE_KYC, SERVICE_EXCHANGE_QUOTES, ServiceType,
+    SERVICE_QUOTES, SERVICE_KYC,
 };
 
 /// One attestation payload within a batch submission.
@@ -65,17 +65,19 @@ pub struct RoutingAnchorMeta {
 
 const MIN_TEMP_TTL: u32 = 15; // min_temp_entry_ttl - 1
 const LEDGER_PERIOD_SECS: u64 = 5; // approximate seconds per ledger
+const MAX_CACHED_ANCHORS: u32 = 100;
 
 use crate::events::{
     AdminTransferCancelled, AdminTransferred, AnchorDeactivated, AttestationExpiryExtended,
     AttestationRevoked, AttestEvent, AuditLogEvent, AuditLogPruned, ContractPaused,
     ContractUnpaused, EndpointUpdated,
-    QuoteReceivedEvent, QuoteSubmitEvent, SessionCreatedEvent,
+    QuoteCancelledEvent, QuoteReceivedEvent, QuoteSubmitEvent, SessionCreatedEvent,
     // #1361 – new admin governance events
     AnchorJurisdictionSet, AnchorMetadataSet, ContractUpgraded, AttestorRateLimitSet, CapabilitiesCached,
     CredentialPolicySet, CredentialRotated, CredentialStored, HealthStatusUpdated,
     HealthThresholdSet, MetadataCached, RateLimitConfigUpdated, SchemaRegistered, SchemaRemoved,
-    Sep10KeyAdded, Sep10KeyRemoved,
+    Sep10KeyAdded, AttestorSuspended, AttestorUnsuspended, AnchorReactivated,
+    AnchorRemoved, MaxPageSizeUpdated, ReplayWindowUpdated, ClockSkewUpdated,
 };
 
 // ---------------------------------------------------------------------------
@@ -442,6 +444,16 @@ impl AnchorKitContract {
         );
     }
 
+    /// Get the session timeout in seconds (admin only).
+    ///
+    /// Returns the configured session TTL, or the default `SESSION_TTL` if not set.
+    pub fn get_session_timeout_seconds(env: Env) -> u64 {
+        env.storage()
+            .instance()
+            .get::<_, u64>(&StorageKey::SessionTtlSeconds)
+            .unwrap_or(SESSION_TTL)
+    }
+
     // -----------------------------------------------------------------------
     // Attestation payload schema registry (#1514)
     // -----------------------------------------------------------------------
@@ -718,7 +730,7 @@ impl AnchorKitContract {
     // and a leaked JWT signing key cannot forge attestations.
     //
     // Migration: contracts that previously relied on the shared `Sep10Key` list
-    // must call `migrate_sep10_keys_to_attestation_keys(issuer)` once per issuer
+    // must call `migrate_keys_to_attestation(issuer)` once per issuer
     // (admin-only). It copies the issuer's current SEP-10 keys into the attestation
     // key set; afterwards the two sets are managed independently with
     // `add_attestation_key` / `remove_attestation_key` and
@@ -851,7 +863,7 @@ impl AnchorKitContract {
     /// One-time migration helper (admin-only): copy the issuer's existing SEP-10
     /// verifying keys into its attestation key set. Keys already present are skipped.
     /// The SEP-10 keys are left in place.
-    pub fn migrate_sep10_keys_to_attestation_keys(env: Env, issuer: Address) {
+    pub fn migrate_keys_to_attestation(env: Env, issuer: Address) {
         Self::require_admin(&env);
         let sep10_keys: Vec<Bytes> = env
             .storage()
@@ -1417,6 +1429,22 @@ impl AnchorKitContract {
     // Service configuration
     // -----------------------------------------------------------------------
 
+    /// Validate that each service code in `services` is a recognised value.
+    fn validate_service_codes(services: &Vec<u32>) -> Result<(), ErrorCode> {
+        use crate::types::{
+            SERVICE_DEPOSITS, SERVICE_WITHDRAWALS, SERVICE_QUOTES, SERVICE_KYC,
+            SERVICE_EXCHANGE_QUOTES,
+        };
+        for code in services.iter() {
+            match code {
+                SERVICE_DEPOSITS | SERVICE_WITHDRAWALS | SERVICE_QUOTES | SERVICE_KYC
+                | SERVICE_EXCHANGE_QUOTES => {}
+                _ => return Err(ErrorCode::InvalidServiceType),
+            }
+        }
+        Ok(())
+    }
+
     pub fn configure_services(env: Env, anchor: Address, services: Vec<u32>) {
         Self::require_not_paused(&env);
         anchor.require_auth();
@@ -1428,7 +1456,7 @@ impl AnchorKitContract {
             panic_with_error!(&env, ErrorCode::AttestorNotRegistered);
         }
         Self::require_attestor_active(&env, &anchor);
-        if let Err(e) = Self::validate_service_codes(&env, &services) {
+        if let Err(e) = Self::validate_service_codes(&services) {
             panic_with_error!(&env, e);
         }
         let record = AnchorServices {
@@ -2137,12 +2165,6 @@ impl AnchorKitContract {
             (symbol_short!("quote"), symbol_short!("cancel"), quote_id),
             QuoteCancelledEvent { quote_id, anchor, timestamp: env.ledger().timestamp() },
         );
-    }
-
-    /// Returns the anchor's most recently submitted quote, if any (#1509).
-    pub fn get_latest_quote(env: Env, anchor: Address) -> Option<Quote> {
-        let quote_id: u64 = env.storage().persistent().get(&StorageKey::LatestQuote(anchor.clone()))?;
-        env.storage().persistent().get(&StorageKey::Quote(anchor, quote_id))
     }
 
     /// Paginated list of an anchor's active (unexpired, uncancelled) quotes (#1510).
@@ -3267,7 +3289,7 @@ impl AnchorKitContract {
         env.storage().persistent().extend_ttl(&meta_key, PERSISTENT_TTL, PERSISTENT_TTL);
         env.events().publish(
             (symbol_short!("admin"), symbol_short!("areactiv")),
-            AnchorReactivated { anchor, timestamp: env.ledger().timestamp() },
+            AnchorReactivated { anchor, admin: Self::get_admin(env.clone()), timestamp: env.ledger().timestamp() },
         );
     }
 
@@ -3294,7 +3316,7 @@ impl AnchorKitContract {
         env.storage().persistent().extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
         env.events().publish(
             (symbol_short!("admin"), symbol_short!("aremove")),
-            AnchorRemoved { anchor, timestamp: env.ledger().timestamp() },
+            AnchorRemoved { anchor, admin: Self::get_admin(env.clone()), timestamp: env.ledger().timestamp() },
         );
     }
 
@@ -4523,6 +4545,10 @@ impl AnchorKitContract {
         // A rotated-out key is only accepted while its overlap window is open.
         Self::prune_expired_attestation_key(env, issuer);
 
+        // Compute the signing digest.
+        let digest = crate::contract::attestation_signing_digest(env, issuer, subject, timestamp, payload_hash);
+        let digest_bytes = Bytes::from_array(env, &digest);
+
         // Retrieve the list of registered attestation keys for the issuer.
         let keys: Vec<Bytes> = env
             .storage()
@@ -4556,8 +4582,6 @@ impl AnchorKitContract {
         signature.copy_into_slice(&mut sig_arr);
         let dalek_sig = Signature::from_bytes(&sig_arr);
 
-        let msg = digest;
-
         // Try each registered key until one successfully verifies the signature.
         // This allows key rotation: an issuer can have up to MAX_VERIFYING_KEYS active keys,
         // and any one of them can be used to sign attestations.
@@ -4569,7 +4593,7 @@ impl AnchorKitContract {
             // which returns a Result instead of trapping. This allows the loop to try
             // the next key on failure.
             if let Ok(verifying_key) = VerifyingKey::from_bytes(&key.clone().try_into().unwrap()) {
-                if verifying_key.verify(&msg, &dalek_sig).is_ok() {
+                if verifying_key.verify(&digest, &dalek_sig).is_ok() {
                     // Signature verified with this key
                     return;
                 }
@@ -4590,6 +4614,7 @@ impl AnchorKitContract {
     /// Admin-only. Rejects invalid configurations (window_length=0 or max_submissions=0).
     pub fn update_rate_limit_config(
         env: Env,
+        admin: Address,
         config: crate::rate_limiter::RateLimitConfig,
     ) -> Result<(), ErrorCode> {
         Self::require_not_paused(&env);
@@ -4612,6 +4637,7 @@ impl AnchorKitContract {
     /// Admin-only. Rejects invalid configurations (window_length=0 or max_submissions=0).
     pub fn set_attestor_rate_limit(
         env: Env,
+        admin: Address,
         attestor: Address,
         config: crate::rate_limiter::RateLimitConfig,
     ) -> Result<(), ErrorCode> {
@@ -4658,11 +4684,8 @@ impl AnchorKitContract {
             require_encryption,
             last_rotated: now,
         };
-        let policy_key = StorageKey::CredentialPolicy(attestor);
+        let policy_key = StorageKey::CredentialPolicy(attestor.clone());
         env.storage().persistent().set(&policy_key, &policy);
-        env.storage()
-            .persistent()
-            .set(&StorageKey::CredentialPolicy(attestor.clone()), &policy);
         // #1361: emit governance event.
         env.events().publish(
             (symbol_short!("admin"), symbol_short!("credpol")),
@@ -4704,11 +4727,8 @@ impl AnchorKitContract {
             expires_at,
             updated_at: now,
         };
-        let cred_key = StorageKey::StoredCredential(attestor);
+        let cred_key = StorageKey::StoredCredential(attestor.clone());
         env.storage().persistent().set(&cred_key, &cred);
-        env.storage()
-            .persistent()
-            .set(&StorageKey::StoredCredential(attestor.clone()), &cred);
         // #1361: emit governance event.
         env.events().publish(
             (symbol_short!("admin"), symbol_short!("credstr")),
@@ -4775,11 +4795,8 @@ impl AnchorKitContract {
             .get::<_, CredentialPolicy>(&StorageKey::CredentialPolicy(attestor.clone()))
         {
             policy.last_rotated = now;
-            let policy_key = StorageKey::CredentialPolicy(attestor);
+            let policy_key = StorageKey::CredentialPolicy(attestor.clone());
             env.storage().persistent().set(&policy_key, &policy);
-            env.storage()
-                .persistent()
-                .set(&StorageKey::CredentialPolicy(attestor.clone()), &policy);
         }
         // #1361: emit governance event.
         env.events().publish(
@@ -4811,7 +4828,10 @@ pub fn get_admin(env: Env) -> Address {
 
 /// Total number of attestations submitted by `attestor`.
 pub fn get_attestation_count(env: Env, attestor: Address) -> u64 {
-    AnchorKitContract::get_attestation_count(env, attestor)
+    env.storage()
+        .persistent()
+        .get::<_, u64>(&StorageKey::PerAttestorCount(attestor))
+        .unwrap_or(0)
 }
 
 pub fn get_subject_attestation_count(env: Env, subject: Address) -> u64 {

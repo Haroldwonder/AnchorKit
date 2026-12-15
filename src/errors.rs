@@ -134,6 +134,11 @@ pub enum ErrorCode {
     EndpointNotSet = 128,
     AuditLogNotFound = 129,
     SchemaNotFound = 130,
+    EndpointFailure = 131,
+    QuoteCancelled = 132,
+    AnchorNotFound = 133,
+    AttestorSuspended = 134,
+    AttestorUnsuspended = 135,
 }
 
 impl ErrorCode {
@@ -186,6 +191,11 @@ impl ErrorCode {
             ErrorCode::EndpointNotSet => "Attestor has no endpoint configured",
             ErrorCode::AuditLogNotFound => "Audit log entry not found",
             ErrorCode::SchemaNotFound => "Attestation schema is not registered",
+            ErrorCode::EndpointFailure => "Endpoint request failed",
+            ErrorCode::QuoteCancelled => "Quote has been cancelled",
+            ErrorCode::AnchorNotFound => "Anchor not found",
+            ErrorCode::AttestorSuspended => "Attestor is suspended",
+            ErrorCode::AttestorUnsuspended => "Attestor is no longer suspended",
             ErrorCode::NotInitialized => "Contract is not initialized",
         }
     }

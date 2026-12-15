@@ -119,6 +119,56 @@ fn find_top_level_key(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     None
 }
 
+/// Return `Err(())` if `needle` appears more than once at top-level depth.
+fn reject_duplicate_top_level_key(haystack: &[u8], needle: &[u8]) -> Result<(), ()> {
+    if needle.is_empty() {
+        return Ok(());
+    }
+    let mut count = 0;
+    let mut depth: i32 = 0;
+    let mut in_string = false;
+    let mut escape = false;
+    let mut i = 0usize;
+    while i < haystack.len() {
+        let b = haystack[i];
+        if in_string {
+            if escape {
+                escape = false;
+            } else if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' => {
+                if depth == 1
+                    && i + needle.len() <= haystack.len()
+                    && &haystack[i..i + needle.len()] == needle
+                {
+                    count += 1;
+                    if count > 1 {
+                        return Err(());
+                    }
+                }
+                in_string = true;
+            }
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth < 0 {
+                    return Ok(());
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
 /// Parse top-level `"exp": <digits>`.
 fn parse_json_exp(payload: &[u8]) -> Result<u64, ()> {
     reject_duplicate_top_level_key(payload, b"\"exp\":")?;

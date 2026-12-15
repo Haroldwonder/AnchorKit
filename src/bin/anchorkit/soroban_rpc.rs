@@ -920,7 +920,11 @@ fn health_key(contract_id: &str, anchor: &str) -> Result<LedgerKey, String> {
 
 /// Read on-chain health status (the data behind `get_health_status`) for one
 /// attestor, or for every registered attestor when `attestor` is `None`.
-pub fn get_health_rpc(attestor: Option<&str>, network: &str) -> Result<Vec<HealthData>, String> {
+pub fn get_health_rpc(
+    attestor: Option<&str>,
+    network: &str,
+    timeout_secs: Option<u64>,
+) -> Result<Vec<HealthData>, String> {
     if let Some(addr) = attestor {
         if !is_valid_stellar_address(addr) {
             return Err(format!("Invalid attestor address: {addr}"));
@@ -931,7 +935,7 @@ pub fn get_health_rpc(attestor: Option<&str>, network: &str) -> Result<Vec<Healt
     let expected_passphrase = network_passphrase(network);
     let network = network.to_string();
 
-    run_rpc(async move {
+    let inner_future = async move {
         let rpc = Server::new(&rpc_url, Options::default()).map_err(|e| e.to_string())?;
 
         // Make sure the RPC endpoint actually serves the requested network.
@@ -1015,7 +1019,23 @@ pub fn get_health_rpc(attestor: Option<&str>, network: &str) -> Result<Vec<Healt
             return Err(format!("No health status recorded for attestor {addr}"));
         }
         Ok(records)
-    })
+    };
+
+    let future = match timeout_secs {
+        Some(secs) => {
+            let duration = tokio::time::Duration::from_secs(secs);
+            Box::pin(async move {
+                match tokio::time::timeout(duration, inner_future).await {
+                    Ok(result) => result,
+                    Err(_) => Err(format!("Health check timed out after {secs} seconds")),
+                }
+            }) as std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<HealthData>, String>> + Send>>
+        }
+        None => Box::pin(inner_future)
+            as std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<HealthData>, String>> + Send>>,
+    };
+
+    run_rpc(future)
 }
 
 /// Check if address is valid Stellar format.
@@ -1049,7 +1069,7 @@ mod tests {
             Address as SdkAddress, Env, IntoVal, TryFromVal, Val,
         };
 
-        const INITIATOR: &str = "GBRPYHIL2CI3C65PL7DH65O6PXARPG63G2GQRFDW6XQVFVVL6UUEZFX";
+        const INITIATOR: &str = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
         // Serialize a real `Session` contract type, exactly as the contract stores it.
         let env = Env::default();
@@ -1077,7 +1097,7 @@ mod tests {
     #[test]
     fn address_validation_accepts_stellar_strkeys_only() {
         assert!(is_valid_stellar_address(
-            "GBRPYHIL2CI3C65PL7DH65O6PXARPG63G2GQRFDW6XQVFVVL6UUEZFX"
+            "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
         ));
         assert!(!is_valid_stellar_address(
             "GBRPYHIL2CI3C65PL7DH65O6PXARPG63G2GQRFDW6XQVFVVL6UUEZF0"
@@ -1100,7 +1120,7 @@ mod tests {
 
     #[test]
     fn decodes_session_counter_from_instance_storage_fixture() {
-        use soroban_client::xdr::{ScContractInstance, ScMap, ScMapEntry, VecM};
+        use soroban_client::xdr::{ScContractInstance, ScMap, ScMapEntry};
 
         // Build a synthetic ScContractInstance with SESS_CNT = 5 in storage.
         let sess_cnt_key = storage_key("SESS_CNT", None).unwrap();
@@ -1114,7 +1134,7 @@ mod tests {
 
         let instance = ScVal::ContractInstance(ScContractInstance {
             storage: Some(storage_map),
-            executable: soroban_client::xdr::ContractExecutable::WasmRef(soroban_client::xdr::Hash(
+            executable: soroban_client::xdr::ContractExecutable::Wasm(soroban_client::xdr::Hash(
                 [0u8; 32],
             )),
         });
@@ -1152,7 +1172,7 @@ mod tests {
 
         let instance = ScVal::ContractInstance(ScContractInstance {
             storage: None,
-            executable: soroban_client::xdr::ContractExecutable::WasmRef(soroban_client::xdr::Hash(
+            executable: soroban_client::xdr::ContractExecutable::Wasm(soroban_client::xdr::Hash(
                 [0u8; 32],
             )),
         });

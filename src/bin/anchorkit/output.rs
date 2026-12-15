@@ -9,6 +9,17 @@ use crate::exit_code;
 /// Each inner `Vec<String>` is one row; the number of elements must match
 /// `headers.len()`.  Column widths are computed automatically.
 pub fn print_ascii_table(headers: &[&str], rows: &[Vec<String>]) {
+    println!("{}", format_ascii_table(headers, rows));
+}
+
+/// Pure form of [`print_ascii_table`]: returns the table text instead of
+/// printing it, so it can be tested and composed into larger buffers.
+///
+/// For empty rows, returns just the header/separator frame (matching the
+/// original `print_ascii_table` behavior) so callers that expect an empty
+/// table frame get it. Callers that want a custom empty message should check
+/// `rows.is_empty()` before calling.
+pub fn format_ascii_table(headers: &[&str], rows: &[Vec<String>]) -> String {
     // Compute column widths: max of header width and all cell widths.
     let mut widths: Vec<usize> = headers.iter().map(|h| h.len()).collect();
     for row in rows {
@@ -24,15 +35,20 @@ pub fn print_ascii_table(headers: &[&str], rows: &[Vec<String>]) {
         format!("+{}+", parts.join("+"))
     };
 
+    let mut out = String::new();
+
     // Header row
-    println!("{}", separator);
+    out.push_str(&separator);
+    out.push('\n');
     let header_row: Vec<String> = headers
         .iter()
         .zip(widths.iter())
         .map(|(h, w)| format!(" {:w$} ", h, w = w))
         .collect();
-    println!("|{}|", header_row.join("|"));
-    println!("{}", separator);
+    out.push_str(&format!("|{}|", header_row.join("|")));
+    out.push('\n');
+    out.push_str(&separator);
+    out.push('\n');
 
     // Data rows
     for row in rows {
@@ -41,9 +57,13 @@ pub fn print_ascii_table(headers: &[&str], rows: &[Vec<String>]) {
             .zip(widths.iter())
             .map(|(c, w)| format!(" {:w$} ", c, w = w))
             .collect();
-        println!("|{}|", cells.join("|"));
+        out.push_str(&format!("|{}|", cells.join("|")));
+        out.push('\n');
     }
-    println!("{}", separator);
+    out.push_str(&separator);
+    // No trailing newline — let the caller decide (println! adds one, or buffer composes cleanly)
+
+    out
 }
 
 // ── output format validation ──────────────────────────────────────────────────
@@ -71,4 +91,53 @@ pub fn format_timestamp(ts: u64) -> String {
     let seconds = ts % secs_per_minute;
 
     format!("{}d {:02}h {:02}m {:02}s", days, hours, minutes, seconds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_ascii_table_empty_rows_returns_header_frame() {
+        let headers = &["Col1", "Col2"];
+        let rows: Vec<Vec<String>> = vec![];
+        let out = format_ascii_table(headers, &rows);
+        assert!(out.contains("+------+------+")); // separator
+        assert!(out.contains("| Col1 | Col2 |")); // header row
+        assert!(!out.ends_with('\n')); // no trailing newline
+    }
+
+    #[test]
+    fn format_ascii_table_single_row() {
+        let headers = &["Name", "Value"];
+        let rows = vec![vec!["foo".to_string(), "42".to_string()]];
+        let out = format_ascii_table(headers, &rows);
+        assert!(out.contains("+------+-------+"));
+        assert!(out.contains("| Name | Value |"));
+        assert!(out.contains("| foo  | 42    |"));
+        assert!(!out.ends_with('\n'));
+    }
+
+    #[test]
+    fn format_ascii_table_multiple_rows_widths() {
+        let headers = &["A", "BBB"];
+        let rows = vec![
+            vec!["1".to_string(), "22".to_string()],
+            vec!["333".to_string(), "4".to_string()],
+        ];
+        let out = format_ascii_table(headers, &rows);
+        // Column widths should fit the widest cell (header or data)
+        assert!(out.contains("+-----+-----+")); // A=3, BBB=3 → width 3 each → ---+---
+        assert!(out.contains("| A   | BBB |"));
+        assert!(out.contains("| 1   | 22  |"));
+        assert!(out.contains("| 333 | 4   |"));
+    }
+
+    #[test]
+    fn format_ascii_table_no_trailing_newline() {
+        let headers = &["X"];
+        let rows = vec![vec!["y".to_string()]];
+        let out = format_ascii_table(headers, &rows);
+        assert!(!out.ends_with('\n'));
+    }
 }

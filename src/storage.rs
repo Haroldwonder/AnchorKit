@@ -1,4 +1,4 @@
-use soroban_sdk::{contracttype, Address, Bytes, Symbol};
+use soroban_sdk::{contracttype, Address, Bytes, String, Symbol};
 
 /// Typed storage keys for all contract state.
 ///
@@ -91,6 +91,10 @@ pub enum StorageKey {
     ExpiredNotified(Address, u64),
     /// Contract pause state (instance storage).
     IsPaused,
+    /// Session TTL configuration (instance storage).
+    SessionTtlSeconds,
+    /// Contract version (instance storage).
+    ContractVersion,
     /// Credential policy for an attestor (persistent).
     CredentialPolicy(Address),
     /// Stored credential for an attestor (persistent).

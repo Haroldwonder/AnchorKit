@@ -257,7 +257,7 @@ fn validate_attestors_section(attestors: &serde_json::Value, errors: &mut Vec<St
             }
         };
         
-        let attestor_name = attestor_obj.get("name")
+        let _attestor_name = attestor_obj.get("name")
             .and_then(|v| v.as_str())
             .unwrap_or(&format!("attestor-{}", idx));
         
