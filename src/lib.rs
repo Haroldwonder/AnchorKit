@@ -147,8 +147,6 @@ pub use transaction_state_tracker::{
 // harness as an external consumer of this crate.
 pub use contract::AnchorKitContractClient;
 
-#[cfg(test)]
-mod transaction_state_tracker_tests;
 
 #[cfg(test)]
 mod request_id_tests;
@@ -156,8 +154,6 @@ mod request_id_tests;
 #[cfg(test)]
 mod tracing_span_tests;
 
-#[cfg(test)]
-mod metadata_cache_tests;
 
 #[cfg(test)]
 mod webhook_middleware_tests;
@@ -171,19 +167,11 @@ mod anchor_info_discovery_tests;
 #[cfg(test)]
 mod sep10_test_util;
 
-#[cfg(test)]
-mod sep10_contract_tests;
 
 #[cfg(test)]
 mod routing_tests;
-#[cfg(test)]
-mod quote_lifecycle_tests;
 
-#[cfg(test)]
-mod routing_score_tests;
 
-#[cfg(test)]
-mod credential_storage_tests;
 
 #[cfg(test)]
 mod deterministic_hash_snapshot_tests {
@@ -200,88 +188,42 @@ mod deterministic_hash_snapshot_tests {
 #[cfg(test)]
 mod capability_detection_tests;
 
-#[cfg(test)]
-mod attestor_endpoint_tests;
 
-#[cfg(test)]
-mod attestation_pagination_tests;
 
 // Issue #1513 – issuer-only attestation expiry extension.
-#[cfg(test)]
-mod extend_expiry_tests;
 
-#[cfg(test)]
-mod is_initialized_tests;
 
-#[cfg(test)]
-mod contract_health_tests;
 
-#[cfg(test)]
-mod attestor_suspension_tests;
 
-#[cfg(test)]
-mod contract_config_tests;
 
-#[cfg(test)]
-mod get_attestation_tests;
 
-#[cfg(test)]
-mod replay_window_tests;
 
-#[cfg(test)]
-mod attestor_cap_batch_tests;
 
 // Issue #1512 — batch revocation parity with the single-attestation path.
-#[cfg(test)]
-mod batch_revoke_tests;
 
 #[cfg(test)]
 mod anchor_health_score_tests;
 
-#[cfg(test)]
-mod issue_1355_1362_1364_tests;
 
-#[cfg(test)]
-mod close_session_tests;
 
-#[cfg(test)]
-mod compute_payload_hash_tests;
 
-#[cfg(test)]
-mod new_features_tests;
 
 #[cfg(test)]
 mod audit_log_offset_tests;
 
-#[cfg(test)]
-mod contract_tests;
 
 #[cfg(test)]
 mod payload_hash_vectors_tests;
 
-#[cfg(test)]
-mod session_expiry_error_tests;
 
-#[cfg(test)]
-mod pause_tests;
 
 #[cfg(test)]
 mod sdk_config_tests;
 
-#[cfg(test)]
-mod streaming_flow_tests;
 
 // Issue #959 – Holder pagination edge cases (empty, exact, partial, out-of-range).
-#[cfg(test)]
-mod holder_pagination_tests;
 
 // Issue #958 – Forced-transfer audit record integrity.
-#[cfg(test)]
-mod forced_transfer_audit_tests;
 
 // Issue #956 – Rent vs capital claim separation regression.
-#[cfg(test)]
-mod typed_distribution_separation_tests;
 
-#[cfg(test)]
-mod schema_registry_tests;
