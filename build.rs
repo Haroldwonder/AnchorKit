@@ -6,7 +6,6 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=config_schema.json");
     println!("cargo:rerun-if-changed=scripts/validate_config_strict.py");
-    println!("cargo:rerun-if-changed=src/config.rs");
     println!("cargo:rerun-if-changed=src/validation.rs");
     println!("cargo:rerun-if-changed=Cargo.lock");
 
