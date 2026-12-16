@@ -9,6 +9,7 @@
 //! `soroban_rpc.rs`.
 
 use clap::{Parser, Subcommand};
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use tracing_subscriber::{fmt, EnvFilter};
 
@@ -18,6 +19,7 @@ mod plain;
 mod exit_code;
 mod commands;
 mod output;
+mod secret;
 mod settings;
 mod soroban_rpc;
 mod validation;
@@ -74,6 +76,12 @@ struct Cli {
     /// Defaults to the ANCHORKIT_CONFIG env var.
     #[arg(long, global = true, value_name = "PATH")]
     config: Option<String>,
+    /// Read the signing secret key from a file instead of an env var
+    #[arg(long, global = true, value_name = "PATH", conflicts_with = "secret_keyring")]
+    secret_file: Option<PathBuf>,
+    /// Read the signing secret key from the OS keyring (service "anchorkit", user "default")
+    #[arg(long, global = true)]
+    secret_keyring: bool,
     #[command(subcommand)]
     command: Commands,
 }
@@ -124,6 +132,11 @@ enum Commands {
         /// Output format: json, text, or table
         #[arg(long, default_value = "text")]
         output: String,
+    },
+    /// Inspect registered attestors
+    Attestors {
+        #[command(subcommand)]
+        action: AttestorsAction,
     },
     /// Submit attestation
     Attest {
@@ -251,6 +264,22 @@ enum ConfigCommands {
 }
 
 #[derive(Subcommand)]
+enum AttestorsAction {
+    /// List the attestors registered on the contract
+    List {
+        /// Number of attestors to skip
+        #[arg(long, default_value_t = 0)]
+        offset: u64,
+        /// Maximum number of attestors to return (capped by the contract's page size)
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+        /// Output format: json, text, or table
+        #[arg(long, default_value = "text")]
+        output: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum AuditAction {
     /// Fetch and display a single audit log entry by ID
     Get {
@@ -330,6 +359,7 @@ fn main() {
     // ────────────────────────────────────────────────────────────────────────
 
     settings::init(cli.contract_id, cli.config);
+    secret::init(cli.secret_file, cli.secret_keyring);
 
     match cli.command {
         Commands::Build { release } => build::run_build(release),
@@ -340,6 +370,11 @@ fn main() {
         Commands::Register { address, services, endpoint, output } => {
             register::run_register(&address, services.as_deref(), endpoint.as_deref(), &output)
         }
+        Commands::Attestors { action } => match action {
+            AttestorsAction::List { offset, limit, output } => {
+                attestors::run_attestors_list(offset, limit, &output)
+            }
+        },
         Commands::Attest { subject, payload_hash, session, schema_id, network } => attest::run_attest(
             &subject,
             &payload_hash,

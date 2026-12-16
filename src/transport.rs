@@ -1,4 +1,7 @@
-extern crate alloc;
+//! Transport abstraction for anchor communication.
+//!
+//! [`AnchorTransport`] decouples callers from the HTTP layer; [`MockTransport`]
+//! serves pre-configured responses for deterministic tests.
 
 use crate::errors::Error;
 use crate::types::{HealthStatus, Quote};
@@ -7,21 +10,34 @@ use soroban_sdk::{Bytes, Env, String};
 /// Transport request types
 #[derive(Clone, Debug, PartialEq)]
 pub enum TransportRequest {
+    /// Request a quote for an asset pair.
     GetQuote {
+        /// Anchor endpoint URL.
         endpoint: String,
+        /// Asset being sold.
         base_asset: String,
+        /// Asset being bought.
         quote_asset: String,
+        /// Amount of the base asset.
         amount: u64,
     },
+    /// Submit an attestation payload.
     SubmitAttestation {
+        /// Anchor endpoint URL.
         endpoint: String,
+        /// Raw attestation payload.
         payload: Bytes,
     },
+    /// Check the health of an anchor.
     CheckHealth {
+        /// Anchor endpoint URL.
         endpoint: String,
     },
+    /// Look up the KYC status of a subject.
     VerifyKYC {
+        /// Anchor endpoint URL.
         endpoint: String,
+        /// Anchor-side identifier of the subject.
         subject_id: String,
     },
 }
@@ -29,11 +45,29 @@ pub enum TransportRequest {
 /// Transport response types
 #[derive(Clone, Debug, PartialEq)]
 pub enum TransportResponse {
+    /// Quote returned by the anchor.
     Quote(Quote),
-    AttestationConfirmed { transaction_id: String },
+    /// The attestation was accepted.
+    AttestationConfirmed {
+        /// Transaction ID assigned by the anchor.
+        transaction_id: String,
+    },
+    /// Anchor health status.
     Health(HealthStatus),
-    KYCVerified { status: String, level: String },
-    Error { code: u32, message: String },
+    /// KYC status of the requested subject.
+    KYCVerified {
+        /// KYC status, e.g. `approved`.
+        status: String,
+        /// Verification level.
+        level: String,
+    },
+    /// The anchor answered with an error.
+    Error {
+        /// Error status code.
+        code: u32,
+        /// Error description.
+        message: String,
+    },
 }
 
 /// Transport abstraction trait for anchor communication
@@ -228,13 +262,19 @@ impl Default for MockTransport {
 // collector with `opentelemetry_otlp`.
 #[cfg(feature = "otel")]
 pub mod otel {
+    //! OpenTelemetry tracing wrapper for any [`AnchorTransport`].
+
     use super::{AnchorTransport, Error, TransportRequest, TransportResponse};
-    use opentelemetry::KeyValue;
-    use opentelemetry::propagation::Setter;
-    use opentelemetry::trace::{Span, Tracer, TraceContextExt};
-    use opentelemetry::Context;
+    use alloc::{
+        format,
+        string::{String, ToString},
+        vec::Vec,
+    };
+    use core::cell::Cell;
+    use opentelemetry::propagation::Injector;
+    use opentelemetry::trace::{TraceContextExt, Tracer};
+    use opentelemetry::{Context, KeyValue};
     use soroban_sdk::Env;
-    use std::cell::Cell;
 
     const ANCHOR_DOMAIN: &str = "anchor.domain";
     const ENDPOINT: &str = "anchor.endpoint";
@@ -242,12 +282,20 @@ pub mod otel {
     const ATTEMPT: &str = "anchor.attempt";
 
     /// Carrier used to inject a `traceparent` header into outgoing requests.
-    struct HeaderSetter<'a>(&'a mut Vec<(String, String)>);
+    struct HeaderInjector<'a>(&'a mut Vec<(String, String)>);
 
-    impl<'a> Setter<Vec<(String, String)>> for HeaderSetter<'a> {
-        fn set(&mut self, carrier: &mut Vec<(String, String)>, key: &str, value: String) {
-            carrier.push((key.to_string(), value));
+    impl Injector for HeaderInjector<'_> {
+        fn set(&mut self, key: &str, value: String) {
+            self.0.push((key.to_string(), value));
         }
+    }
+
+    fn inject_headers(cx: &Context) -> Vec<(String, String)> {
+        let mut headers = Vec::new();
+        opentelemetry::global::get_text_map_propagator(|propagator| {
+            propagator.inject_context(cx, &mut HeaderInjector(&mut headers));
+        });
+        headers
     }
 
     fn endpoint_domain(endpoint: &str) -> String {
@@ -260,7 +308,7 @@ pub mod otel {
             TransportRequest::GetQuote { endpoint, .. }
             | TransportRequest::SubmitAttestation { endpoint, .. }
             | TransportRequest::CheckHealth { endpoint }
-            | TransportRequest::VerifyKYC { endpoint, .. } => endpoint.clone(),
+            | TransportRequest::VerifyKYC { endpoint, .. } => endpoint.to_string(),
         }
     }
 
@@ -285,6 +333,7 @@ pub mod otel {
     }
 
     impl<T: AnchorTransport> OtelTransport<T> {
+        /// Wrap `inner`, using the globally registered tracer provider.
         pub fn new(inner: T) -> Self {
             Self {
                 inner,
@@ -304,22 +353,18 @@ pub mod otel {
         ) -> Result<(TransportResponse, Vec<(String, String)>), Error> {
             self.attempt.set(attempt);
 
-            let cx = Context::current();
-            let mut span = self
-                .tracer
-                .build("anchor.request")
-                .with_context(cx)
-                .start(&self.tracer);
+            let parent = Context::current();
+            let cx = parent.with_span(self.tracer.start_with_context("anchor.request", &parent));
+            let span = cx.span();
 
             let endpoint = request_endpoint(&request);
             span.set_attribute(KeyValue::new(ANCHOR_DOMAIN, endpoint_domain(&endpoint)));
             span.set_attribute(KeyValue::new(ENDPOINT, endpoint));
-            span.set_attribute(KeyValue::new(ATTEMPT, attempt as i64));
+            span.set_attribute(KeyValue::new(ATTEMPT, i64::from(attempt)));
 
-            let mut headers: Vec<(String, String)> = Vec::new();
-            let setter = HeaderSetter(&mut headers);
-            opentelemetry::global::get_text_map_propagator()
-                .inject_context(&cx, setter);
+            // Inject from the new span's context so the anchor's spans become
+            // children of this request rather than of its caller.
+            let headers = inject_headers(&cx);
 
             let result = self.inner.send_request(env, request);
             match &result {
@@ -328,7 +373,7 @@ pub mod otel {
                     span.set_attribute(KeyValue::new("anchor.status", "ok"));
                 }
                 Err(err) => {
-                    span.set_attribute(KeyValue::new(HTTP_STATUS, 0));
+                    span.set_attribute(KeyValue::new(HTTP_STATUS, 0i64));
                     span.set_attribute(KeyValue::new("anchor.status", "error"));
                     span.set_attribute(KeyValue::new("anchor.error", format!("{:?}", err)));
                 }
@@ -341,13 +386,10 @@ pub mod otel {
         /// Returns the `traceparent` headers for the current context so callers
         /// can attach them to raw outbound HTTP requests.
         pub fn traceparent_headers(&self) -> Vec<(String, String)> {
-            let mut headers: Vec<(String, String)> = Vec::new();
-            let setter = HeaderSetter(&mut headers);
-            opentelemetry::global::get_text_map_propagator()
-                .inject_context(&Context::current(), setter);
-            headers
+            inject_headers(&Context::current())
         }
 
+        /// The wrapped transport.
         pub fn inner(&self) -> &T {
             &self.inner
         }
