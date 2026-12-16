@@ -37,6 +37,8 @@ pub fn exit_code_for_rpc_error(msg: &str) -> i32 {
     let m = msg.to_ascii_lowercase();
     if m.contains(" not set")
         || m.contains("invalid secret key")
+        || m.contains("secret file")
+        || m.contains("os keyring")
         || m.contains("invalid contract address")
     {
         codes::CONFIG

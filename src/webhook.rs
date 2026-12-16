@@ -14,12 +14,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::sep6::signing_key_bytes;
 
+/// Reasons an anchor callback is rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallbackError {
+    /// The `Signature` or `Timestamp` header is absent.
     MissingHeader,
+    /// The `Timestamp` header is not a decimal unix timestamp.
     InvalidTimestamp,
+    /// The timestamp is in the future or older than the allowed age.
     Expired,
+    /// The stellar.toml `SIGNING_KEY` is not a valid ed25519 account key.
     InvalidSigningKey,
+    /// The signature is malformed or does not match the signing key.
     InvalidSignature,
 }
 

@@ -7,6 +7,24 @@ The webhook middleware is implemented as a validation layer in the contract test
 - **Address validation**: Only Soroban C-addresses are valid as `source_address`. G-addresses (Stellar account addresses) are rejected by the host with `"unexpected strkey length"`.
 - **Test coverage**: `test_webhook_request_with_source_address` verifies that passing a G-address panics as expected.
 
+- **Callback signatures**: With the `std` feature (on by default), the crate exports `verify_anchor_callback` for ed25519-signed SEP-6/24/31 anchor callbacks (see below).
+
+> **Note:** `WebhookMiddleware` and its related types, used in the examples further down, describe a design and are not exported by the crate. The importable API is the one in the next section.
+
+## Verifying anchor callbacks
+
+```rust
+use anchorkit::{verify_anchor_callback, CallbackError};
+
+// `signing_key` is the SIGNING_KEY from the anchor's stellar.toml.
+fn accept(headers: &[(&str, &str)], body: &[u8], signing_key: &str) -> Result<(), CallbackError> {
+    // Reject callbacks older than 300 seconds.
+    verify_anchor_callback(headers, body, signing_key, 300)
+}
+```
+
+The `Signature` header is a base64 ed25519 signature over the decimal `Timestamp` header followed by the raw request body. Use `verify_anchor_callback_at` to supply the current time explicitly. Replay detection within the allowed age is the caller's responsibility.
+
 ## Overview
 
 The Webhook Middleware provides production-grade security for webhook processing in AnchorKit. It implements a comprehensive validation pipeline that protects against common webhook attacks while maintaining high performance and reliability.

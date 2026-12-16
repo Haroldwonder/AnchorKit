@@ -25,7 +25,7 @@ pub fn run_session_create(initiator: Option<String>) {
             println!("  Initiator: {}", addr);
         }
         None => {
-            println!("  Initiator: using STELLAR_SECRET_KEY");
+            println!("  Initiator: using the configured signing key");
         }
     }
 
