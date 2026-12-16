@@ -11,7 +11,6 @@ use alloc::vec::Vec;
 use crate::domain_validator::validate_anchor_domain;
 use crate::errors::{Error, ErrorCode};
 use crate::retry::RetryConfig;
-use crate::domain_validator::validate_anchor_domain;
 
 // ── Normalized response types ────────────────────────────────────────────────
 

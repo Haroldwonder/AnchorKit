@@ -9,6 +9,10 @@ extern crate alloc;
 /// SEP-10 JWT verification, rate limiting, replay-window protection and
 /// admin/pause controls.
 mod contract;
+/// Deterministic payload hashing for attestation signatures.
+mod deterministic_hash;
+/// Anchor domain and endpoint URL validation.
+mod domain_validator;
 /// Error types for AnchorKit.
 ///
 /// All errors are represented as [`AnchorKitError`], a unified base error type
@@ -47,11 +51,30 @@ mod response_validator;
 /// Implements exponential backoff with a cap, jitter and a retryable-error
 /// predicate used by the transport layer.
 mod retry;
+/// SDK configuration (network, timeout, retries, default anchor).
+#[cfg(feature = "std")]
+mod sdk_config;
+/// SEP-10 JWT verification. `no_std`-compatible: the contract depends on it.
+mod sep10_jwt;
+/// SEP-12 KYC customer client.
+#[cfg(feature = "std")]
+mod sep12;
+/// SEP-31 cross-border payment client.
+#[cfg(feature = "std")]
+mod sep31;
+/// SEP-38 quote client.
+#[cfg(feature = "std")]
+mod sep38;
+/// SEP-6 deposit/withdrawal client.
+#[cfg(feature = "std")]
+mod sep6;
 /// Typed storage keys for all contract state.
 ///
 /// Using an enum prevents typos in raw string literals and makes every
 /// storage access site self-documenting.
 mod storage;
+/// Transaction state tracking for long-lived flows.
+mod transaction_state_tracker;
 /// SEP-6 response types and canonical helpers.
 ///
 /// Merges the raw SEP-6 response shapes with the validated, SDK-friendly
@@ -87,6 +110,7 @@ pub use deterministic_hash::{compute_payload_hash, verify_payload_hash};
 pub use domain_validator::validate_anchor_domain;
 
 /// SEP-6 deposit/withdrawal exchange helpers.
+#[cfg(feature = "std")]
 pub use sep6::{
     fetch_transaction_status, initiate_deposit, initiate_withdrawal, withdraw_exchange,
     deposit_exchange, validate_amount, get_fee_estimate, get_transactions,
@@ -96,6 +120,7 @@ pub use sep6::{
     RawSep6InfoResponse, RawSep6AssetEntry, RawSep6DepositInfo, RawSep6WithdrawInfo, RawSep6Field,
     Sep6InfoResponse, Sep6AssetInfo, Sep6Field, Sep6OperationFields,
 };
+#[cfg(feature = "std")]
 pub use sep38::{
     get_sep38_info, get_sep38_prices, get_sep38_price, post_sep38_quote,
     sep38_quote_to_contract_quote, handle_sep38_http_status,
@@ -108,6 +133,7 @@ pub use sep38::{
     Sep38PriceResponse, Sep38Fee, Sep38FeeDetail,
     Sep38QuoteResponse,
 };
+#[cfg(feature = "std")]
 pub use sep31::{
     get_sep31_info, initiate_sep31_transaction, get_sep31_transaction,
     update_sep31_transaction, set_sep31_callback, handle_sep31_http_status,
@@ -118,10 +144,15 @@ pub use sep31::{
     Sep31TransactionResponse, Sep31TransactionStatusResponse,
     Sep31TransactionStatus,
 };
+#[cfg(feature = "std")]
 pub use sep12::{
     CustomerField, CustomerResponse, CustomerStatus, MockSep12Transport, RawCustomerResponse,
     Sep10Auth, Sep12Client, Sep12Request, Sep12Response, Sep12Transport,
 };
+
+/// SDK configuration types.
+#[cfg(feature = "std")]
+pub use sdk_config::{Network, SdkConfig};
 
 /// Canonical SEP-6 response types.
 pub use types::{DepositResponse, WithdrawalResponse, TransactionStatus};
@@ -217,7 +248,7 @@ mod payload_hash_vectors_tests;
 
 
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod sdk_config_tests;
 
 
