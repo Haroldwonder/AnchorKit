@@ -140,7 +140,7 @@ jobs:
           if-no-files-found: ignore
 
   proptest-tests:
-    name: Proptest Tests (replay window)
+    name: Proptest Tests (replay window, routing)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
