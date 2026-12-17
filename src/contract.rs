@@ -2139,12 +2139,6 @@ impl AnchorKitContract {
         );
     }
 
-    /// Returns the anchor's most recently submitted quote, if any (#1509).
-    pub fn get_latest_quote(env: Env, anchor: Address) -> Option<Quote> {
-        let quote_id: u64 = env.storage().persistent().get(&StorageKey::LatestQuote(anchor.clone()))?;
-        env.storage().persistent().get(&StorageKey::Quote(anchor, quote_id))
-    }
-
     /// Paginated list of an anchor's active (unexpired, uncancelled) quotes (#1510).
     ///
     /// `limit` is clamped to `MaxPageSize`.
@@ -4809,11 +4803,12 @@ pub fn get_admin(env: Env) -> Address {
     AnchorKitContract::get_admin(env)
 }
 
-/// Total number of attestations submitted by `attestor`.
-pub fn get_attestation_count(env: Env, attestor: Address) -> u64 {
-    AnchorKitContract::get_attestation_count(env, attestor)
+/// Total number of attestations recorded by the contract, across all attestors.
+pub fn get_attestation_count(env: Env) -> u64 {
+    AnchorKitContract::get_attestation_count(env)
 }
 
+/// Number of non-revoked attestations recorded for `subject`.
 pub fn get_subject_attestation_count(env: Env, subject: Address) -> u64 {
     AnchorKitContract::get_subject_attestation_count(env, subject)
 }
