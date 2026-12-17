@@ -207,6 +207,12 @@ mod routing_property_tests;
 
 
 
+#[cfg(test)]
+mod deterministic_hash_snapshot_tests {
+    // Snapshot tests live inside deterministic_hash module itself.
+    // This module exists to satisfy the test_snapshots/deterministic_hash_tests path.
+}
+
 // Snapshot path note: anchor_info_discovery_tests uses an inner module of the
 // same name, so Soroban writes snapshots to
 //   test_snapshots/anchor_info_discovery_tests/anchor_info_discovery_tests/

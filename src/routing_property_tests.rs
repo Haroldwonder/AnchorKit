@@ -12,7 +12,7 @@
 
 extern crate std;
 
-use std::{format, vec::Vec as StdVec};
+use std::vec::Vec as StdVec;
 
 use ed25519_dalek::SigningKey;
 use proptest::prelude::*;
