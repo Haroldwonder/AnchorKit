@@ -20,10 +20,19 @@ export const QuoteComparison: React.FC<QuoteComparisonProps> = ({ quotes }) => {
   const [sortKey, setSortKey] = useState<SortKey>('rate');
   const [asc, setAsc] = useState(true);
   const sorted = [...quotes].sort((a, b) => {
-    const av = (a as any)[sortKey] ?? 0;
-    const bv = (b as any)[sortKey] ?? 0;
-    return asc ? (av > bv ? 1 : -1) : (av < bv ? 1 : -1);
+    const av = a[sortKey] ?? 0;
+    const bv = b[sortKey] ?? 0;
+    let comparison: number;
+    if (typeof av === 'number' && typeof bv === 'number') {
+      comparison = av === bv ? 0 : av > bv ? 1 : -1;
+    } else {
+      comparison = String(av).localeCompare(String(bv));
+    }
+    return asc ? comparison : -comparison;
   });
+  const bestRate = quotes.length > 0
+    ? Math.min(...quotes.map((quote) => quote.rate))
+    : null;
   const toggle = (k: SortKey) => {
     if (sortKey === k) setAsc(!asc); else { setSortKey(k); setAsc(true); }
   };
@@ -37,9 +46,19 @@ export const QuoteComparison: React.FC<QuoteComparisonProps> = ({ quotes }) => {
         </tr>
       </thead>
       <tbody>
-        {sorted.map((q) => (
+        {sorted.length === 0 ? (
+          <tr>
+            <td colSpan={6} role="status">No quotes available</td>
+          </tr>
+        ) : sorted.map((q) => (
           <tr key={q.id}>
-            <td>{q.rate}</td>
+            <td
+              className={q.rate === bestRate ? 'best-rate' : undefined}
+              data-testid={q.rate === bestRate ? 'best-rate' : undefined}
+              aria-label={q.rate === bestRate ? 'Best rate' : undefined}
+            >
+              {q.rate}
+            </td>
             <td>{q.fee}</td>
             <td>{q.minAmount}</td>
             <td>{q.maxAmount}</td>
