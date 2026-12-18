@@ -240,7 +240,7 @@ Part of the AnchorKit project - MIT License
 
 - [AnchorKit Main README](../README.md)
 - [API Specification](../API_SPEC.md)
-- [Design System](../Design%20System%20UI.txt)
+- [Design System](../docs/DESIGN_SYSTEM.md)
 - [Skeleton Loaders](../SKELETON_LOADERS.md)
 
 ---

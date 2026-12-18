@@ -130,6 +130,14 @@ cargo test --verbose
 cargo test contract_tests
 ```
 
+To run only the cross-platform path and file I/O tests:
+
+```powershell
+cargo test --test cross_platform_tests
+```
+
+CI builds and tests on Ubuntu, macOS, and Windows (see `.github/workflows/rust-ci.yml`). Use `std::path::Path` / `PathBuf` rather than hardcoded path separators so changes pass on all three.
+
 To validate configuration files (PowerShell equivalents of the bash scripts):
 
 ```powershell
@@ -235,6 +243,8 @@ Run the following to configure Git to check out files with LF endings (required 
 ```powershell
 git config --global core.autocrlf input
 ```
+
+The repository's `.gitattributes` already sets line endings per file type: LF for source, config, and `.sh` files, and CRLF for `.ps1` files.
 
 ### PowerShell execution policy
 
