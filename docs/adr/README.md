@@ -16,3 +16,4 @@ does not live only in issue threads.
 |-----|-------|--------|
 | [0001](./0001-cache-storage-tiers.md) | Cache storage tiers (persistent vs temporary) | Accepted |
 | [0002](./0002-revocation-model.md) | Revocation model (soft-revoke) | Accepted |
+| [0003](./0003-health-score-formula.md) | Anchor health score formula | Accepted |

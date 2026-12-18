@@ -53,10 +53,10 @@ else
     check_fail "docs/guides/HEALTH_SCORE_QUICK_REF.md missing"
 fi
 
-if [ -f "docs/internal/HEALTH_SCORE_IMPLEMENTATION.md" ]; then
-    check_pass "docs/internal/HEALTH_SCORE_IMPLEMENTATION.md exists"
+if [ -f "docs/adr/0003-health-score-formula.md" ]; then
+    check_pass "docs/adr/0003-health-score-formula.md exists"
 else
-    check_fail "docs/internal/HEALTH_SCORE_IMPLEMENTATION.md missing"
+    check_fail "docs/adr/0003-health-score-formula.md missing"
 fi
 
 if [ -f "examples/health_score_example.sh" ]; then

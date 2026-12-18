@@ -164,10 +164,15 @@ All components include comprehensive test suites:
 - Edge case handling
 - Browser compatibility tests
 
-Run tests:
+Run tests from the `ui/` directory:
 ```bash
-npm test
+npm install             # First time only
+npm test                # Run tests once
+npm run test:watch      # Watch mode
+npm run test:coverage   # With coverage
 ```
+
+Test results are not committed; run the suite to see the current status.
 
 ## Documentation
 

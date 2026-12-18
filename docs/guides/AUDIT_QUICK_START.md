@@ -125,4 +125,3 @@ echo "✓ Wallet:" ${STELLAR_SECRET_KEY:0:10}...
 
 See full documentation in:
 - User guide: `docs/guides/AUDIT_COMMANDS.md`
-- Technical guide: `docs/internal/AUDIT_COMMANDS_IMPLEMENTATION.md`

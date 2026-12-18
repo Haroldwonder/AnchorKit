@@ -48,10 +48,10 @@ if (Test-Path "docs/guides/HEALTH_SCORE_QUICK_REF.md") {
     Check-Fail "docs/guides/HEALTH_SCORE_QUICK_REF.md missing"
 }
 
-if (Test-Path "docs/internal/HEALTH_SCORE_IMPLEMENTATION.md") {
-    Check-Pass "docs/internal/HEALTH_SCORE_IMPLEMENTATION.md exists"
+if (Test-Path "docs/adr/0003-health-score-formula.md") {
+    Check-Pass "docs/adr/0003-health-score-formula.md exists"
 } else {
-    Check-Fail "docs/internal/HEALTH_SCORE_IMPLEMENTATION.md missing"
+    Check-Fail "docs/adr/0003-health-score-formula.md missing"
 }
 
 if (Test-Path "examples/health_score_example.sh") {

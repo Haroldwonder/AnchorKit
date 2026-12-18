@@ -19,9 +19,11 @@ The fastest way to get started is with the minimal reference config:
 
 ```bash
 cp configs/testnet-example.json configs/my-anchor.json
+# or, if you prefer TOML:
+cp configs/testnet-example.toml configs/my-anchor.toml
 ```
 
-Open `configs/my-anchor.json` and replace the placeholder values:
+Open the copied file and replace the placeholder values:
 
 | Field | What to change |
 |---|---|
@@ -105,7 +107,7 @@ successfully.
 
 Valid attestor roles: `kyc-issuer`, `transfer-verifier`, `compliance-approver`, `rate-provider`, `attestor`
 
-See `configs/testnet-example.json` for the annotated minimal config, or the more complete examples:
+See `configs/testnet-example.json` (or `.toml`) for the annotated minimal config, or the more complete examples:
 
 - `configs/fiat-on-off-ramp.json` — fiat deposit/withdrawal with KYC
 - `configs/remittance-anchor.json` — cross-border remittance with AML
