@@ -26,9 +26,9 @@ impl HealthState {
     }
 
     fn aggregate(states: &[HealthState]) -> Self {
-        if states.iter().any(|s| *s == HealthState::Unreachable) {
+        if states.contains(&HealthState::Unreachable) {
             HealthState::Unreachable
-        } else if states.iter().any(|s| *s == HealthState::Degraded) {
+        } else if states.contains(&HealthState::Degraded) {
             HealthState::Degraded
         } else {
             HealthState::Healthy

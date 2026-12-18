@@ -4,11 +4,6 @@
 use assert_cmd::Command;
 use predicates::prelude::*;
 
-fn valid_contract_id() -> &'static str {
-    // Valid contract ID format: 'C' + 55 base32 chars (A-Z, 2-7)
-    "CBM3NN2TFW5PZ5BHFGCBZOLAH7DBC4TSATLN6KRHVDBTXGLDV3D4ZFJG"
-}
-
 fn valid_subject() -> &'static str {
     "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
 }
@@ -136,7 +131,7 @@ fn attest_schema_id_too_long() {
         .arg("--payload-hash")
         .arg(valid_payload_hash())
         .arg("--schema-id")
-        .arg(&"a".repeat(33)) // too long
+        .arg("a".repeat(33)) // too long
         .env_remove("ANCHORKIT_CONTRACT_ID")
         .env_remove("SOROBAN_CONTRACT_ID")
         .env_remove("ANCHORKIT_NETWORK")
