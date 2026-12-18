@@ -62,3 +62,60 @@ pub fn exit_code_for_rpc_error(msg: &str) -> i32 {
 pub fn contract_id_missing() -> bool {
     !matches!(crate::settings::contract_id(), Ok(Some(_)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exit_code_for_rpc_error_config() {
+        assert_eq!(exit_code_for_rpc_error("ANCHORKIT_CONTRACT_ID not set"), codes::CONFIG);
+        assert_eq!(exit_code_for_rpc_error("contract id not set"), codes::CONFIG);
+        assert_eq!(exit_code_for_rpc_error("invalid secret key provided"), codes::CONFIG);
+        assert_eq!(exit_code_for_rpc_error("invalid contract address format"), codes::CONFIG);
+    }
+
+    #[test]
+    fn exit_code_for_rpc_error_usage() {
+        assert_eq!(exit_code_for_rpc_error("invalid stellar account address"), codes::USAGE);
+        assert_eq!(exit_code_for_rpc_error("must match the account"), codes::USAGE);
+        assert_eq!(exit_code_for_rpc_error("exceeds the maximum allowed"), codes::USAGE);
+    }
+
+    #[test]
+    fn exit_code_for_rpc_error_contract() {
+        assert_eq!(exit_code_for_rpc_error("contract returned error"), codes::CONTRACT);
+        assert_eq!(exit_code_for_rpc_error("record not found"), codes::CONTRACT);
+        assert_eq!(exit_code_for_rpc_error("failed on-chain"), codes::CONTRACT);
+        assert_eq!(exit_code_for_rpc_error("simulation failed"), codes::CONTRACT);
+        assert_eq!(exit_code_for_rpc_error("unexpected value"), codes::CONTRACT);
+        assert_eq!(exit_code_for_rpc_error("without a return value"), codes::CONTRACT);
+    }
+
+    #[test]
+    fn exit_code_for_rpc_error_network_default() {
+        assert_eq!(exit_code_for_rpc_error("connection timeout"), codes::NETWORK);
+        assert_eq!(exit_code_for_rpc_error("RPC endpoint unreachable"), codes::NETWORK);
+        assert_eq!(exit_code_for_rpc_error("some unknown error"), codes::NETWORK);
+        assert_eq!(exit_code_for_rpc_error(""), codes::NETWORK);
+    }
+
+    #[test]
+    fn exit_code_for_rpc_error_case_insensitive() {
+        assert_eq!(exit_code_for_rpc_error("CONTRACT RETURNED ERROR"), codes::CONTRACT);
+        assert_eq!(exit_code_for_rpc_error("Not Found"), codes::CONTRACT);
+        assert_eq!(exit_code_for_rpc_error("Invalid Secret Key"), codes::CONFIG);
+    }
+
+    #[test]
+    fn exit_codes_help_contains_all_codes() {
+        let help = EXIT_CODES_HELP;
+        assert!(help.contains("0  Success"));
+        assert!(help.contains("1  Generic failure"));
+        assert!(help.contains("2  Usage or validation error"));
+        assert!(help.contains("3  Configuration missing"));
+        assert!(help.contains("4  Network or RPC failure"));
+        assert!(help.contains("5  Contract error or record not found"));
+        assert!(help.contains("--plain/--no-emoji"));
+    }
+}

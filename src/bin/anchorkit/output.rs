@@ -140,4 +140,23 @@ mod tests {
         let out = format_ascii_table(headers, &rows);
         assert!(!out.ends_with('\n'));
     }
+
+    #[test]
+    fn format_timestamp_basic() {
+        // 86400 = 1 day
+        assert_eq!(format_timestamp(86400), "1d 00h 00m 00s");
+        // 3600 = 1 hour
+        assert_eq!(format_timestamp(3600), "0d 01h 00m 00s");
+        // 60 = 1 minute
+        assert_eq!(format_timestamp(60), "0d 00h 01m 00s");
+        // 1 = 1 second
+        assert_eq!(format_timestamp(1), "0d 00h 00m 01s");
+        // 90061 = 1d 1h 1m 1s
+        assert_eq!(format_timestamp(90061), "1d 01h 01m 01s");
+    }
+
+    #[test]
+    fn format_timestamp_zero() {
+        assert_eq!(format_timestamp(0), "0d 00h 00m 00s");
+    }
 }
