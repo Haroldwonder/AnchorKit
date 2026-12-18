@@ -52,7 +52,7 @@ coverage:
 	@echo "(2/2) UI coverage"
 	cd ui && npm run test:coverage
 
-## perf-docs: Regenerate docs/performance.md (gas/resource cost table for entry points)
+## perf-docs: Regenerate docs/performance.md from the criterion benches
 perf-docs:
 	./scripts/gen_performance_docs.sh
 
