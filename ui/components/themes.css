@@ -2,6 +2,8 @@
  * All UI components consume these variables.
  * Light theme is the default; dark theme activates via prefers-color-scheme
  * or the [data-theme="dark"] attribute (for manual overrides).
+ * High contrast activates via prefers-contrast: more or
+ * [data-theme="high-contrast"].
  */
 
 /* ─── Light Theme (default) ─────────────────────────────────────────────── */
@@ -391,6 +393,180 @@
   --ak-health-poor-border:    #fca5a5;
   --ak-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.08);
   --ak-shadow-md: 0 4px 24px rgba(0, 0, 0, 0.07), 0 1px 4px rgba(0, 0, 0, 0.04);
+}
+
+/* ─── High-Contrast Theme ────────────────────────────────────────────────── */
+/* WCAG AAA contrast for text and borders. The descendant selector keeps the
+ * theme in force inside components that set their own light/dark data-theme. */
+[data-theme="high-contrast"],
+[data-theme="high-contrast"] [data-theme] {
+  --ak-bg: #000000;
+  --ak-surface: #000000;
+  --ak-surface-2: #000000;
+  --ak-surface-3: #000000;
+  --ak-border: #ffffff;
+  --ak-border-2: #ffffff;
+  --ak-text: #ffffff;
+  --ak-text-muted: #ffffff;
+  --ak-text-subtle: #ffffff;
+  --ak-accent: #ffff00;
+  --ak-accent-hover: #ffff00;
+  --ak-accent-focus-shadow: #ffff00;
+  --ak-accent-hover-shadow: #ffff00;
+  --ak-error-focus-shadow: #ffff00;
+  --ak-status-initiated-color: #ffffff;
+  --ak-status-initiated-bg: #000000;
+  --ak-status-initiated-border: #ffffff;
+  --ak-status-pending-color: #ffffff;
+  --ak-status-pending-bg: #000000;
+  --ak-status-pending-border: #ffffff;
+  --ak-status-processing-color: #ffffff;
+  --ak-status-processing-bg: #000000;
+  --ak-status-processing-border: #ffffff;
+  --ak-status-completed-color: #ffffff;
+  --ak-status-completed-bg: #000000;
+  --ak-status-completed-border: #ffffff;
+  --ak-status-failed-color: #ffffff;
+  --ak-status-failed-bg: #000000;
+  --ak-status-failed-border: #ffffff;
+  --ak-status-awaiting-user-color: #ffffff;
+  --ak-status-awaiting-user-bg: #000000;
+  --ak-status-awaiting-user-border: #ffffff;
+  --ak-status-refunded-color: #ffffff;
+  --ak-status-refunded-color-strong: #ffffff;
+  --ak-status-refunded-color-subtle: #ffffff;
+  --ak-status-refunded-bg: #000000;
+  --ak-status-refunded-border: #ffffff;
+  --ak-kyc-none-color: #ffffff;
+  --ak-kyc-none-bg: #000000;
+  --ak-kyc-none-border: #ffffff;
+  --ak-kyc-basic-color: #ffffff;
+  --ak-kyc-basic-bg: #000000;
+  --ak-kyc-basic-border: #ffffff;
+  --ak-kyc-full-color: #ffffff;
+  --ak-kyc-full-bg: #000000;
+  --ak-kyc-full-border: #ffffff;
+  --ak-kyc-enhanced-color: #ffffff;
+  --ak-kyc-enhanced-bg: #000000;
+  --ak-kyc-enhanced-border: #ffffff;
+  --ak-method-get-color: #ffffff;
+  --ak-method-get-bg: #000000;
+  --ak-method-post-color: #ffffff;
+  --ak-method-post-bg: #000000;
+  --ak-method-put-color: #ffffff;
+  --ak-method-put-bg: #000000;
+  --ak-method-delete-color: #ffffff;
+  --ak-method-delete-bg: #000000;
+  --ak-method-patch-color: #ffffff;
+  --ak-method-patch-bg: #000000;
+  --ak-code-bg: #000000;
+  --ak-code-text: #ffffff;
+  --ak-code-curl: #ffffff;
+  --ak-skeleton-base: #333333;
+  --ak-skeleton-shimmer: #666666;
+  --ak-error-bg: #000000;
+  --ak-error-border: #ffffff;
+  --ak-error-text: #ffffff;
+  --ak-connector-bg: #ffffff;
+  --ak-health-healthy-color: #ffffff;
+  --ak-health-healthy-bg: #000000;
+  --ak-health-healthy-border: #ffffff;
+  --ak-health-fair-color: #ffffff;
+  --ak-health-fair-bg: #000000;
+  --ak-health-fair-border: #ffffff;
+  --ak-health-poor-color: #ffffff;
+  --ak-health-poor-bg: #000000;
+  --ak-health-poor-border: #ffffff;
+  --ak-shadow-sm: none;
+  --ak-shadow-md: none;
+}
+
+/* Honour the OS high-contrast preference, including inside components that set
+ * their own light/dark data-theme. */
+@media (prefers-contrast: more) {
+  :root,
+  [data-theme="light"],
+  [data-theme="dark"] {
+    --ak-bg: #000000;
+    --ak-surface: #000000;
+    --ak-surface-2: #000000;
+    --ak-surface-3: #000000;
+    --ak-border: #ffffff;
+    --ak-border-2: #ffffff;
+    --ak-text: #ffffff;
+    --ak-text-muted: #ffffff;
+    --ak-text-subtle: #ffffff;
+    --ak-accent: #ffff00;
+    --ak-accent-hover: #ffff00;
+    --ak-accent-focus-shadow: #ffff00;
+    --ak-accent-hover-shadow: #ffff00;
+    --ak-error-focus-shadow: #ffff00;
+    --ak-status-initiated-color: #ffffff;
+    --ak-status-initiated-bg: #000000;
+    --ak-status-initiated-border: #ffffff;
+    --ak-status-pending-color: #ffffff;
+    --ak-status-pending-bg: #000000;
+    --ak-status-pending-border: #ffffff;
+    --ak-status-processing-color: #ffffff;
+    --ak-status-processing-bg: #000000;
+    --ak-status-processing-border: #ffffff;
+    --ak-status-completed-color: #ffffff;
+    --ak-status-completed-bg: #000000;
+    --ak-status-completed-border: #ffffff;
+    --ak-status-failed-color: #ffffff;
+    --ak-status-failed-bg: #000000;
+    --ak-status-failed-border: #ffffff;
+    --ak-status-awaiting-user-color: #ffffff;
+    --ak-status-awaiting-user-bg: #000000;
+    --ak-status-awaiting-user-border: #ffffff;
+    --ak-status-refunded-color: #ffffff;
+    --ak-status-refunded-color-strong: #ffffff;
+    --ak-status-refunded-color-subtle: #ffffff;
+    --ak-status-refunded-bg: #000000;
+    --ak-status-refunded-border: #ffffff;
+    --ak-kyc-none-color: #ffffff;
+    --ak-kyc-none-bg: #000000;
+    --ak-kyc-none-border: #ffffff;
+    --ak-kyc-basic-color: #ffffff;
+    --ak-kyc-basic-bg: #000000;
+    --ak-kyc-basic-border: #ffffff;
+    --ak-kyc-full-color: #ffffff;
+    --ak-kyc-full-bg: #000000;
+    --ak-kyc-full-border: #ffffff;
+    --ak-kyc-enhanced-color: #ffffff;
+    --ak-kyc-enhanced-bg: #000000;
+    --ak-kyc-enhanced-border: #ffffff;
+    --ak-method-get-color: #ffffff;
+    --ak-method-get-bg: #000000;
+    --ak-method-post-color: #ffffff;
+    --ak-method-post-bg: #000000;
+    --ak-method-put-color: #ffffff;
+    --ak-method-put-bg: #000000;
+    --ak-method-delete-color: #ffffff;
+    --ak-method-delete-bg: #000000;
+    --ak-method-patch-color: #ffffff;
+    --ak-method-patch-bg: #000000;
+    --ak-code-bg: #000000;
+    --ak-code-text: #ffffff;
+    --ak-code-curl: #ffffff;
+    --ak-skeleton-base: #333333;
+    --ak-skeleton-shimmer: #666666;
+    --ak-error-bg: #000000;
+    --ak-error-border: #ffffff;
+    --ak-error-text: #ffffff;
+    --ak-connector-bg: #ffffff;
+    --ak-health-healthy-color: #ffffff;
+    --ak-health-healthy-bg: #000000;
+    --ak-health-healthy-border: #ffffff;
+    --ak-health-fair-color: #ffffff;
+    --ak-health-fair-bg: #000000;
+    --ak-health-fair-border: #ffffff;
+    --ak-health-poor-color: #ffffff;
+    --ak-health-poor-bg: #000000;
+    --ak-health-poor-border: #ffffff;
+    --ak-shadow-sm: none;
+    --ak-shadow-md: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
