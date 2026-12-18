@@ -9,7 +9,7 @@
     "registry": [
       {
         "name": "kyc-provider",
-        "address": "GBAA5XKQC3KVDPD5OS3CHJJ24SB3BX7GI7XBXKNNCKQVPQVX6S3VT5O",
+        "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
         "description": "KYC verification service — replace with your real attestor address",
         "endpoint": "https://kyc-provider.example.com/verify",
         "role": "kyc-issuer",
@@ -24,7 +24,7 @@
     "audit_log_retention_days": 30
   },
   "deployment": {
-    "admin_key": "GBAA5XKQC3KVDPD5OS3CHJJ24SB3BX7GI7XBXKNNCKQVPQVX6S3VT5O",
+    "admin_key": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
     "rpc_endpoint": "https://soroban-testnet.stellar.org",
     "network": "stellar-testnet"
   }

@@ -5,6 +5,9 @@ This directory contains project documentation.
 ## Contents
 
 - [`performance.md`](./performance.md) — Gas/resource cost table for contract entry points (CPU instructions, memory, and read/write bytes per public function).
+- [`adr/`](./adr/README.md) — Architecture decision records.
+- [`features/`](./features/) — Feature behaviour and API documentation.
+- [Wallet connector example](../examples/wallet-connector/README.md) — Runnable browser demo for connecting Stellar wallets.
 
 ## Regenerating the performance table
 
