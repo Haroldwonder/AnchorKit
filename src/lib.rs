@@ -255,6 +255,8 @@ mod sdk_config_tests;
 // Issue #959 – Holder pagination edge cases (empty, exact, partial, out-of-range).
 
 // Issue #958 – Forced-transfer audit record integrity.
+#[cfg(test)]
+mod forced_transfer_audit_tests;
 
 // Issue #956 – Rent vs capital claim separation regression.
 
