@@ -246,6 +246,9 @@ mod audit_log_offset_tests;
 #[cfg(test)]
 mod payload_hash_vectors_tests;
 
+#[cfg(test)]
+mod credential_storage_tests;
+
 
 
 #[cfg(all(test, feature = "std"))]
