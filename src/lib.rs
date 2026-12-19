@@ -202,6 +202,9 @@ mod sep10_test_util;
 #[cfg(test)]
 mod routing_tests;
 
+#[cfg(test)]
+mod get_attestation_tests;
+
 
 
 #[cfg(test)]
