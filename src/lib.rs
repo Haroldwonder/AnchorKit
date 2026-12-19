@@ -222,6 +222,8 @@ mod capability_detection_tests;
 
 
 // Issue #1513 – issuer-only attestation expiry extension.
+#[cfg(test)]
+mod extend_expiry_tests;
 
 
 
