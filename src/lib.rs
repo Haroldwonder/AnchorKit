@@ -193,6 +193,9 @@ mod webhook_middleware_tests;
 mod session_tests;
 
 #[cfg(test)]
+mod contract_tests;
+
+#[cfg(test)]
 mod anchor_info_discovery_tests;
 
 #[cfg(test)]
