@@ -63,6 +63,7 @@ base64 = "0.22"
 ed25519-dalek = "2"
 rand = "0.8"
 proptest = { version = "1.4", default-features = false, features = ["std"] }
+tempfile = "3.10"
 criterion = "0.5"
 assert_cmd = "2.0"
 predicates = "3.0"

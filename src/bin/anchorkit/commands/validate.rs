@@ -449,6 +449,384 @@ fn validate_deployment_section(deployment: &serde_json::Value, errors: &mut Vec<
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn valid_json_config() -> serde_json::Value {
+        serde_json::json!({
+            "contract": {"name": "mycontract", "version": "1.0.0", "network": "stellar-testnet"},
+            "attestors": {
+                "registry": [
+                    {
+                        "name": "attestor1",
+                        "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                        "endpoint": "https://example.com",
+                        "role": "attestor",
+                        "enabled": true
+                    }
+                ]
+            },
+            "sessions": {
+                "enable_session_tracking": true,
+                "session_timeout_seconds": 300,
+                "operations_per_session": 100,
+                "audit_log_retention_days": 365
+            }
+        })
+    }
+
+    fn valid_toml_config() -> String {
+        r#"contract = { name = "mycontract", version = "1.0.0", network = "stellar-testnet" }
+attestors = { registry = [
+    { name = "attestor1", address = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", endpoint = "https://example.com", role = "attestor", enabled = true }
+]}
+sessions = { enable_session_tracking = true, session_timeout_seconds = 300, operations_per_session = 100, audit_log_retention_days = 365 }
+"#
+        .to_string()
+    }
+
+    #[test]
+    fn validate_file_accepts_valid_json() {
+        let tmpdir = tempdir().unwrap();
+        let path = tmpdir.path().join("valid.json");
+        std::fs::write(&path, serde_json::to_string(&valid_json_config()).unwrap()).unwrap();
+        assert!(validate_file(&path));
+    }
+
+    #[test]
+    fn validate_file_accepts_valid_toml() {
+        let tmpdir = tempdir().unwrap();
+        let path = tmpdir.path().join("valid.toml");
+        std::fs::write(&path, valid_toml_config()).unwrap();
+        assert!(validate_file(&path));
+    }
+
+    #[test]
+    fn validate_file_rejects_missing_required_fields() {
+        let tmpdir = tempdir().unwrap();
+        let path = tmpdir.path().join("missing.json");
+        let json = serde_json::json!({
+            "attestors": {"registry": [{"name": "a", "address": "G...", "endpoint": "https://e.com", "role": "attestor", "enabled": true}]}
+        });
+        std::fs::write(&path, serde_json::to_string(&json).unwrap()).unwrap();
+        assert!(!validate_file(&path));
+    }
+
+    #[test]
+    fn validate_file_rejects_invalid_json_syntax() {
+        let tmpdir = tempdir().unwrap();
+        let path = tmpdir.path().join("invalid.json");
+        std::fs::write(&path, "{invalid json").unwrap();
+        assert!(!validate_file(&path));
+    }
+
+    #[test]
+    fn validate_file_rejects_invalid_toml_syntax() {
+        let tmpdir = tempdir().unwrap();
+        let path = tmpdir.path().join("invalid.toml");
+        std::fs::write(&path, "key = ").unwrap();
+        assert!(!validate_file(&path));
+    }
+
+    #[test]
+    fn validate_file_rejects_unsupported_extension() {
+        let tmpdir = tempdir().unwrap();
+        let path = tmpdir.path().join("config.yml");
+        std::fs::write(&path, "key: value").unwrap();
+        assert!(!validate_file(&path));
+    }
+
+    #[test]
+    fn validate_file_rejects_nonexistent_file() {
+        assert!(!validate_file(std::path::Path::new("/nonexistent/file.json")));
+    }
+
+    #[test]
+    fn validate_endpoint_url_accepts_https() {
+        assert!(validate_endpoint_url("https://example.com").is_none());
+        assert!(validate_endpoint_url("https://example.com:443").is_none());
+        assert!(validate_endpoint_url("https://api.example.co.uk/path").is_none());
+    }
+
+    #[test]
+    fn validate_endpoint_url_rejects_invalid() {
+        // Empty / whitespace
+        assert!(validate_endpoint_url("").is_some());
+        assert!(validate_endpoint_url("   ").is_some());
+        // Too short
+        assert!(validate_endpoint_url("https://a").is_some());
+        // Too long
+        let long = format!("https://{}.com", "a".repeat(3000));
+        assert!(validate_endpoint_url(&long).is_some());
+        // Not HTTPS
+        assert!(validate_endpoint_url("http://example.com").is_some());
+        assert!(validate_endpoint_url("ftp://example.com").is_some());
+        // Null byte
+        assert!(validate_endpoint_url("https://example.com%00").is_some());
+        // Forbidden characters
+        assert!(validate_endpoint_url("https://exa<mple.com").is_some());
+        // No host
+        assert!(validate_endpoint_url("https:///path").is_some());
+        // Loopback
+        assert!(validate_endpoint_url("https://localhost").is_some());
+        assert!(validate_endpoint_url("https://localhost:8080").is_some());
+        // No TLD
+        assert!(validate_endpoint_url("https://example").is_some());
+        // Raw IP
+        assert!(validate_endpoint_url("https://192.168.1.1").is_some());
+        // Empty port
+        assert!(validate_endpoint_url("https://example.com:").is_some());
+        // Port 0
+        assert!(validate_endpoint_url("https://example.com:0").is_some());
+        // Invalid port
+        assert!(validate_endpoint_url("https://example.com:abc").is_some());
+        // Consecutive dots
+        assert!(validate_endpoint_url("https://example..com").is_some());
+        // Leading dot
+        assert!(validate_endpoint_url("https://.example.com").is_some());
+        // Trailing dot
+        assert!(validate_endpoint_url("https://example.com.").is_some());
+        // Punycode
+        assert!(validate_endpoint_url("https://xn--bcher-kva.example.com").is_some());
+        // Label too long
+        let label = format!("https://{}.com", "a".repeat(64));
+        assert!(validate_endpoint_url(&label).is_some());
+        // Label starts with non-alphanumeric
+        assert!(validate_endpoint_url("https://-foo.com").is_some());
+        // Label contains invalid char
+        assert!(validate_endpoint_url("https://foo_bar.com").is_some());
+    }
+
+    #[test]
+    fn validate_endpoint_url_rejects_port_zero_and_non_numeric() {
+        assert!(validate_endpoint_url("https://example.com:0").is_some());
+        assert!(validate_endpoint_url("https://example.com:70000").is_some());
+        assert!(validate_endpoint_url("https://example.com:abc").is_some());
+    }
+
+    #[test]
+    fn validate_endpoint_url_rejects_spaces_in_host() {
+        assert!(validate_endpoint_url("https://exa mple.com").is_some());
+    }
+
+    #[test]
+    fn validate_contract_section_valid() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let contract = serde_json::json!({
+            "name": "mycontract",
+            "version": "1.0.0",
+            "network": "stellar-testnet"
+        });
+        validate_contract_section(&contract, &mut errors, &mut warnings);
+        assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn validate_contract_section_missing_fields() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let contract = serde_json::json!({"name": "x"});
+        validate_contract_section(&contract, &mut errors, &mut warnings);
+        assert!(errors.contains(&"field 'contract.version' is missing".to_string()));
+        assert!(errors.contains(&"field 'contract.network' is missing".to_string()));
+    }
+
+    #[test]
+    fn validate_contract_section_invalid_name() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let contract = serde_json::json!({
+            "name": "INVALID_NAME!",
+            "version": "1.0.0",
+            "network": "stellar-testnet"
+        });
+        validate_contract_section(&contract, &mut errors, &mut warnings);
+        assert!(!errors.is_empty());
+    }
+
+    #[test]
+    fn validate_contract_section_invalid_version() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let contract = serde_json::json!({
+            "name": "valid",
+            "version": "not-semver",
+            "network": "stellar-testnet"
+        });
+        validate_contract_section(&contract, &mut errors, &mut warnings);
+        assert!(!errors.is_empty());
+    }
+
+    #[test]
+    fn validate_contract_section_invalid_network() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let contract = serde_json::json!({
+            "name": "valid",
+            "version": "1.0.0",
+            "network": "wrongnet"
+        });
+        validate_contract_section(&contract, &mut errors, &mut warnings);
+        assert!(!errors.is_empty());
+    }
+
+    #[test]
+    fn validate_contract_section_not_object() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        validate_contract_section(&serde_json::json!("string"), &mut errors, &mut warnings);
+        assert!(errors.contains(&"field 'contract' must be an object".to_string()));
+    }
+
+    #[test]
+    fn validate_attestors_section_valid() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let attestors = serde_json::json!({
+            "registry": [
+                {
+                    "name": "attestor1",
+                    "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                    "endpoint": "https://example.com",
+                    "role": "attestor",
+                    "enabled": true
+                }
+            ]
+        });
+        validate_attestors_section(&attestors, &mut errors, &mut warnings);
+        assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn validate_attestors_section_empty_registry() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let attestors = serde_json::json!({"registry": []});
+        validate_attestors_section(&attestors, &mut errors, &mut warnings);
+        assert!(!errors.is_empty());
+    }
+
+    #[test]
+    fn validate_attestors_section_missing_enabled() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let attestors = serde_json::json!({
+            "registry": [
+                {
+                    "name": "attestor1",
+                    "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                    "endpoint": "https://example.com",
+                    "role": "attestor",
+                    "enabled": false
+                }
+            ]
+        });
+        validate_attestors_section(&attestors, &mut errors, &mut warnings);
+        assert!(!errors.is_empty());
+    }
+
+    #[test]
+    fn validate_sessions_section_valid() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let sessions = serde_json::json!({
+            "enable_session_tracking": true,
+            "session_timeout_seconds": 300,
+            "operations_per_session": 100,
+            "audit_log_retention_days": 365
+        });
+        validate_sessions_section(&sessions, &mut errors, &mut warnings);
+        assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn validate_sessions_section_timeout_too_low() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let sessions = serde_json::json!({
+            "enable_session_tracking": true,
+            "session_timeout_seconds": 5,
+            "operations_per_session": 100,
+            "audit_log_retention_days": 365
+        });
+        validate_sessions_section(&sessions, &mut errors, &mut warnings);
+        assert!(!errors.is_empty());
+    }
+
+    #[test]
+    fn validate_sessions_section_timeout_warning_high() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let sessions = serde_json::json!({
+            "enable_session_tracking": true,
+            "session_timeout_seconds": 90000,
+            "operations_per_session": 100,
+            "audit_log_retention_days": 365
+        });
+        validate_sessions_section(&sessions, &mut errors, &mut warnings);
+        assert!(errors.is_empty());
+        assert!(!warnings.is_empty());
+    }
+
+    #[test]
+    fn validate_sessions_section_ops_too_high() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let sessions = serde_json::json!({
+            "enable_session_tracking": true,
+            "session_timeout_seconds": 300,
+            "operations_per_session": 20000,
+            "audit_log_retention_days": 365
+        });
+        validate_sessions_section(&sessions, &mut errors, &mut warnings);
+        assert!(!errors.is_empty());
+    }
+
+    #[test]
+    fn validate_deployment_section_valid() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let deployment = serde_json::json!({
+            "admin_key": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "rpc_endpoint": "https://example.com",
+            "network": "stellar-testnet",
+            "contract_id": "CBM3NN2TFW5PZ5BHFGCBZOLAH7DBC4TSATLN6KRHVDBTXGLDV3D4ZFJG"
+        });
+        validate_deployment_section(&deployment, &mut errors, &mut warnings);
+        assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn validate_deployment_section_missing_admin_key() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let deployment = serde_json::json!({
+            "rpc_endpoint": "https://example.com",
+            "network": "stellar-testnet"
+        });
+        validate_deployment_section(&deployment, &mut errors, &mut warnings);
+        assert!(errors.contains(&"field 'deployment.admin_key' is required".to_string()));
+    }
+
+    #[test]
+    fn validate_deployment_section_bad_contract_id_warns() {
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        let deployment = serde_json::json!({
+            "admin_key": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "rpc_endpoint": "https://example.com",
+            "network": "stellar-testnet",
+            "contract_id": "invalid"
+        });
+        validate_deployment_section(&deployment, &mut errors, &mut warnings);
+        assert!(errors.is_empty());
+        assert!(!warnings.is_empty());
+    }
+}
+
 pub fn validate_endpoint_url(url: &str) -> Option<String> {
     if url.is_empty() || url.trim().is_empty() {
         return Some("URL must not be empty".to_string());
