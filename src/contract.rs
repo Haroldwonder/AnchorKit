@@ -1643,6 +1643,7 @@ impl AnchorKitContract {
         expires_at: Option<u64>,
         schema_id: Option<Symbol>,
     ) -> u64 {
+        Self::require_not_paused(&env);
         issuer.require_auth();
         Self::check_attestor(&env, &issuer);
         Self::validate_schema_id(&env, &schema_id);
