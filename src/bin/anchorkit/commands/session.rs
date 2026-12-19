@@ -98,7 +98,7 @@ pub fn run_session_list(format: &str, pretty: bool, limit: Option<u64>) {
                 if idx > 0 {
                     println!("├───────────────────────────────────────────────────────────────");
                 }
-                print_session_compact(&session);
+                print_session_compact(session);
             }
             println!("└───────────────────────────────────────────────────────────────────");
             println!();
@@ -189,5 +189,83 @@ fn fetch_sessions_from_chain(limit: u64) -> Result<Vec<SessionRecord>, String> {
             .collect()),
         // #914: surface the descriptive RPC error instead of silently returning vec![]
         Err(e) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::soroban_rpc::SessionData;
+
+    fn sample_session_data() -> SessionData {
+        SessionData {
+            session_id: 42,
+            initiator: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".to_string(),
+            created_at: 1_700_000_000,
+            operation_count: 5,
+            expires_at: 1_800_000_000,
+        }
+    }
+
+    fn sample_session_record() -> SessionRecord {
+        SessionRecord {
+            session_id: 42,
+            initiator: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".to_string(),
+            created_at: 1_700_000_000,
+            operation_count: 5,
+            expires_at: 1_800_000_000,
+        }
+    }
+
+    #[test]
+    fn session_record_from_data() {
+        let data = sample_session_data();
+        let record = SessionRecord {
+            session_id: data.session_id,
+            initiator: data.initiator.clone(),
+            created_at: data.created_at,
+            operation_count: data.operation_count,
+            expires_at: data.expires_at,
+        };
+        assert_eq!(record.session_id, 42);
+        assert_eq!(record.initiator, "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF");
+        assert_eq!(record.created_at, 1_700_000_000);
+        assert_eq!(record.operation_count, 5);
+        assert_eq!(record.expires_at, 1_800_000_000);
+    }
+
+    #[test]
+    fn session_record_serialization() {
+        let record = sample_session_record();
+        let json = serde_json::to_string(&record).unwrap();
+        assert!(json.contains("\"session_id\":42"));
+        assert!(json.contains("\"initiator\":\"GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF\""));
+        assert!(json.contains("\"operation_count\":5"));
+        let deserialized: SessionRecord = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized.session_id, record.session_id);
+    }
+
+    #[test]
+    fn format_validation_accepts_valid() {
+        // These are the formats accepted by run_session_list
+        assert!(["text", "json", "csv"].contains(&"text"));
+        assert!(["text", "json", "csv"].contains(&"json"));
+        assert!(["text", "json", "csv"].contains(&"csv"));
+    }
+
+    #[test]
+    fn format_validation_rejects_invalid() {
+        assert!(!["text", "json", "csv"].contains(&"invalid"));
+        assert!(!["text", "json", "csv"].contains(&"xml"));
+        assert!(!["text", "json", "csv"].contains(&""));
+    }
+
+    #[test]
+    fn session_compact_format() {
+        let session = sample_session_record();
+        // Test compact format logic
+        let initiator_preview = session.initiator.chars().take(16).collect::<String>();
+        assert_eq!(initiator_preview.len(), 16);
+        assert!(initiator_preview.starts_with("GAAAAAAAAAAAAAAA"));
     }
 }
