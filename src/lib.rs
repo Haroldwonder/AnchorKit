@@ -253,6 +253,8 @@ mod sdk_config_tests;
 
 
 // Issue #959 – Holder pagination edge cases (empty, exact, partial, out-of-range).
+#[cfg(test)]
+mod holder_pagination_tests;
 
 // Issue #958 – Forced-transfer audit record integrity.
 
