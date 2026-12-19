@@ -3,6 +3,19 @@
 use crate::settings;
 use crate::exit_code;
 
+/// Base64-encode a Soroban Symbol ScVal for use in topic filters.
+/// Per the Soroban RPC spec, each topic element is a base64-XDR ScVal.
+fn encode_symbol_topic(name: &str) -> Option<String> {
+    use soroban_client::xdr::{Limits, ScSymbol, ScVal, StringM, WriteXdr};
+    use std::str::FromStr;
+    use base64::Engine;
+
+    let sym = StringM::from_str(name).ok()?;
+    let scval = ScVal::Symbol(ScSymbol(sym));
+    let buf = scval.to_xdr(Limits::none()).ok()?;
+    Some(base64::engine::general_purpose::STANDARD.encode(&buf))
+}
+
 pub fn run_export_audit(format: &str, output: &str) {
     if format != "json" && format != "csv" {
         eprintln!("error: unsupported format '{}'. Use 'json' or 'csv'", format);
@@ -138,17 +151,6 @@ fn fetch_page(page: u64, page_size: u64) -> Vec<AuditEntry> {
 
     // Base64-encode a Soroban Symbol ScVal for use in topic filters.
     // Per the Soroban RPC spec, each topic element is a base64-XDR ScVal.
-    fn encode_symbol_topic(name: &str) -> Option<String> {
-        use soroban_client::xdr::{Limits, ScSymbol, ScVal, StringM, WriteXdr};
-        use std::str::FromStr;
-        use base64::Engine;
-
-        let sym = StringM::from_str(name).ok()?;
-        let scval = ScVal::Symbol(ScSymbol(sym));
-        let buf = scval.to_xdr(Limits::none()).ok()?;
-        Some(base64::engine::general_purpose::STANDARD.encode(&buf))
-    }
-
     let audit_topic = match encode_symbol_topic("audit") {
         Some(t) => t,
         None => {
@@ -301,4 +303,26 @@ fn fetch_page(page: u64, page_size: u64) -> Vec<AuditEntry> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encode_symbol_topic_works() {
+        let audit = encode_symbol_topic("audit").unwrap();
+        let logged = encode_symbol_topic("logged").unwrap();
+        assert!(!audit.is_empty());
+        assert!(!logged.is_empty());
+        assert_ne!(audit, logged);
+    }
+
+    #[test]
+    fn encode_symbol_topic_matches_name() {
+        // Two different symbols must yield two different encodings.
+        let a = encode_symbol_topic("audit").unwrap();
+        let b = encode_symbol_topic("audit2").unwrap();
+        assert_ne!(a, b);
+    }
 }
