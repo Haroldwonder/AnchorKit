@@ -251,6 +251,9 @@ mod payload_hash_vectors_tests;
 #[cfg(all(test, feature = "std"))]
 mod sdk_config_tests;
 
+#[cfg(test)]
+mod attestor_cap_batch_tests;
+
 
 // Issue #959 – Holder pagination edge cases (empty, exact, partial, out-of-range).
 
