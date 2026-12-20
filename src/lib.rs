@@ -284,6 +284,9 @@ mod attestor_endpoint_tests;
 #[cfg(all(test, feature = "std"))]
 mod sdk_config_tests;
 
+#[cfg(test)]
+mod schema_registry_tests;
+
 
 // Issue #959 – Holder pagination edge cases (empty, exact, partial, out-of-range).
 #[cfg(test)]
