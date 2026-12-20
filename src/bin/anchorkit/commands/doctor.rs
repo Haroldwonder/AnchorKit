@@ -99,6 +99,18 @@ fn check_wasm_target() -> bool {
 }
 
 fn check_wallet() -> bool {
+    if crate::secret::is_flag_set() {
+        return match crate::secret::resolve() {
+            Ok(_) => {
+                println!("✔ Wallet configured");
+                true
+            }
+            Err(e) => {
+                println!("✖ Wallet not configured → {e}");
+                false
+            }
+        };
+    }
     let vars = ["STELLAR_SECRET_KEY", "SOROBAN_SECRET_KEY", "ANCHORKIT_SECRET_KEY"];
     if vars.iter().any(|v| std::env::var(v).is_ok()) {
         println!("✔ Wallet configured");

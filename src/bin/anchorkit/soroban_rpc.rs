@@ -55,12 +55,30 @@ pub fn get_contract_id() -> Result<String, String> {
 
 /// Get secret key for signing transactions
 pub fn get_secret_key() -> Result<String, String> {
-    env::var("STELLAR_SECRET_KEY")
-        .or_else(|_| env::var("SOROBAN_SECRET_KEY"))
-        .or_else(|_| env::var("ANCHORKIT_SECRET_KEY"))
-        .map_err(|_| {
-            "STELLAR_SECRET_KEY, SOROBAN_SECRET_KEY, or ANCHORKIT_SECRET_KEY not set".to_string()
+    crate::secret::resolve()
+}
+
+/// List registered attestor addresses via the contract's `get_all_attestors`.
+pub fn list_attestors_rpc(offset: u64, limit: u32) -> Result<Vec<String>, String> {
+    let value = simulate_contract_call(
+        "get_all_attestors",
+        vec![ScVal::U64(offset), ScVal::U32(limit)],
+    )?;
+    attestors_from_value(&value)
+}
+
+fn attestors_from_value(value: &ScVal) -> Result<Vec<String>, String> {
+    let ScVal::Vec(Some(addresses)) = value else {
+        return Err("Contract returned an invalid attestor list".to_string());
+    };
+    addresses
+        .iter()
+        .map(|address| {
+            Address::from_sc_val(address)
+                .map(|a| a.to_string())
+                .map_err(|e| format!("Contract returned an invalid attestor address: {e}"))
         })
+        .collect()
 }
 
 /// A routing quote candidate displayed by `anchorkit quote`.

@@ -1,6 +1,7 @@
 //! One module per `anchorkit` subcommand.
 
 pub mod attest;
+pub mod attestors;
 pub mod audit;
 pub mod build;
 pub mod config;

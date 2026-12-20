@@ -75,11 +75,17 @@ mod sep6;
 mod storage;
 /// Transaction state tracking for long-lived flows.
 mod transaction_state_tracker;
+/// Transport abstraction for anchor communication, with a mock implementation.
+#[cfg(feature = "std")]
+pub mod transport;
 /// SEP-6 response types and canonical helpers.
 ///
 /// Merges the raw SEP-6 response shapes with the validated, SDK-friendly
 /// types re-exported from this crate.
 mod types;
+/// Signature verification for SEP-6/24/31 anchor callbacks.
+#[cfg(feature = "std")]
+mod webhook;
 
 /// Unified error type for AnchorKit.
 ///
@@ -149,6 +155,18 @@ pub use sep12::{
     CustomerField, CustomerResponse, CustomerStatus, MockSep12Transport, RawCustomerResponse,
     Sep10Auth, Sep12Client, Sep12Request, Sep12Response, Sep12Transport,
 };
+
+/// Anchor transport trait, its request/response types and the mock transport.
+#[cfg(feature = "std")]
+pub use transport::{AnchorTransport, MockTransport, TransportRequest, TransportResponse};
+
+/// Payload types carried by [`TransportResponse`].
+#[cfg(feature = "std")]
+pub use types::{HealthStatus, Quote};
+
+/// Anchor callback (webhook) signature verification.
+#[cfg(feature = "std")]
+pub use webhook::{verify_anchor_callback, verify_anchor_callback_at, CallbackError};
 
 /// SDK configuration types.
 #[cfg(feature = "std")]
