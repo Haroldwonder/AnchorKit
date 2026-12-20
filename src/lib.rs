@@ -212,6 +212,8 @@ mod session_tests;
 
 #[cfg(test)]
 mod contract_tests;
+
+#[cfg(test)]
 mod is_initialized_tests;
 
 #[cfg(test)]
@@ -284,6 +286,8 @@ mod payload_hash_vectors_tests;
 
 #[cfg(test)]
 mod attestor_endpoint_tests;
+
+#[cfg(test)]
 mod contract_health_tests;
 
 
