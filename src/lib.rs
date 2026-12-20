@@ -261,6 +261,9 @@ mod streaming_flow_tests;
 #[cfg(test)]
 mod typed_distribution_separation_tests;
 
+#[cfg(test)]
+mod session_expiry_error_tests;
+
 
 // Issue #959 – Holder pagination edge cases (empty, exact, partial, out-of-range).
 
