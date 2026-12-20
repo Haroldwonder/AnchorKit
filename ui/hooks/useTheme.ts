@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 
 const STORAGE_KEY = "theme";
+const CONTRAST_QUERY = "(prefers-contrast: more)";
+
+function getInitialContrast(): boolean {
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia(CONTRAST_QUERY).matches;
+  }
+  return false;
+}
 
 function getInitialDark(): boolean {
   if (typeof localStorage !== "undefined") {
@@ -21,10 +29,13 @@ function getInitialDark(): boolean {
  * to bypass the media query.
  *
  * The non-overridden hook instance also applies the theme to the document
- * element and persists it to `localStorage` under the key "theme".
+ * element and persists dark/light to `localStorage` under the key "theme".
+ * When the OS requests more contrast (`prefers-contrast: more`), the document
+ * element is marked `data-theme="high-contrast"` (see ui/components/themes.css).
  */
 export function useTheme(override?: boolean): boolean {
   const [sysDark, setSysDark] = useState<boolean>(getInitialDark);
+  const [sysContrast, setSysContrast] = useState<boolean>(getInitialContrast);
 
   const isDark = override !== undefined ? override : sysDark;
 
@@ -45,16 +56,30 @@ export function useTheme(override?: boolean): boolean {
   }, []);
 
   useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+
+    const mq = window.matchMedia(CONTRAST_QUERY);
+    const handler = (e: MediaQueryListEvent) => setSysContrast(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+
+  useEffect(() => {
     if (override !== undefined) return;
 
     if (typeof document !== "undefined") {
       document.documentElement.classList.toggle("dark", isDark);
-      document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+      document.documentElement.setAttribute(
+        "data-theme",
+        sysContrast ? "high-contrast" : isDark ? "dark" : "light",
+      );
     }
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(STORAGE_KEY, isDark ? "dark" : "light");
     }
-  }, [isDark]);
+  }, [isDark, sysContrast]);
 
   return isDark;
 }
