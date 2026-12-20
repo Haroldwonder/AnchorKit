@@ -212,6 +212,7 @@ mod session_tests;
 
 #[cfg(test)]
 mod contract_tests;
+mod is_initialized_tests;
 
 #[cfg(test)]
 mod anchor_info_discovery_tests;
