@@ -284,6 +284,7 @@ mod payload_hash_vectors_tests;
 
 #[cfg(test)]
 mod attestor_endpoint_tests;
+mod contract_health_tests;
 
 
 
