@@ -259,6 +259,9 @@ mod capability_detection_tests;
 #[cfg(test)]
 mod anchor_health_score_tests;
 
+#[cfg(test)]
+mod metadata_cache_tests;
+
 
 
 
