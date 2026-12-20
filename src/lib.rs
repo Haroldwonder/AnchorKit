@@ -219,6 +219,9 @@ mod anchor_info_discovery_tests;
 #[cfg(test)]
 mod sep10_test_util;
 
+#[cfg(test)]
+mod sep10_contract_tests;
+
 
 #[cfg(test)]
 mod routing_tests;
