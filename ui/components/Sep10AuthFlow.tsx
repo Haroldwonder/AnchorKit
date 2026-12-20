@@ -137,7 +137,7 @@ function GlowRing({
               filter: active ? `drop-shadow(0 0 6px ${color})` : "none",
             }}
           >
-            {STEPS.find((s) => s.id === stepId)?.icon ?? "○"}
+            {STEP_KEYS.find((s) => s.id === stepId)?.icon ?? "○"}
           </span>
         )}
       </div>
