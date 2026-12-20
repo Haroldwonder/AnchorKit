@@ -84,18 +84,24 @@ export function useCopyToClipboard(
     async (text: string): Promise<boolean> => {
       try {
         let copied = false;
+        let clipboardError: unknown = null;
 
         if (navigator?.clipboard?.writeText) {
-          await navigator.clipboard.writeText(text);
-          setCopiedText(text);
-          setIsCopied(true);
-          setCopyCount(c => c + 1);
-          onSuccess?.();
-          return true;
+          try {
+            await navigator.clipboard.writeText(text);
+            setCopiedText(text);
+            setIsCopied(true);
+            setCopyCount(c => c + 1);
+            onSuccess?.();
+            return true;
+          } catch (err) {
+            // Fall back to execCommand below (e.g. permission denied / insecure context).
+            clipboardError = err;
+          }
         }
 
         // Fallback to execCommand for older browsers or non-secure contexts
-        if (document.execCommand) {
+        if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
           const textArea = document.createElement('textarea');
           textArea.value = text;
           textArea.style.position = 'fixed';
@@ -105,8 +111,12 @@ export function useCopyToClipboard(
           textArea.focus();
           textArea.select();
 
-          const successful = document.execCommand('copy');
-          document.body.removeChild(textArea);
+          let successful = false;
+          try {
+            successful = document.execCommand('copy');
+          } finally {
+            document.body.removeChild(textArea);
+          }
 
           if (successful) {
             setCopiedText(text);
@@ -118,6 +128,7 @@ export function useCopyToClipboard(
         }
 
         // If both methods fail
+        if (clipboardError) throw clipboardError;
         throw new Error('Clipboard API and execCommand are not available');
       } catch (err) {
         const error = err instanceof Error ? err : new Error('Failed to copy');
