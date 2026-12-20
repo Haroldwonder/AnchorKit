@@ -571,3 +571,88 @@ pub fn validate_endpoint_url(url: &str) -> Option<String> {
     
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    fn root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    }
+
+    fn files_in(dir: &Path) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| matches!(p.extension().and_then(|s| s.to_str()), Some("json") | Some("toml")))
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn all_shipped_configs_validate() {
+        let files = files_in(&root().join("configs"));
+        assert!(!files.is_empty());
+        for f in files {
+            assert!(validate_file(&f), "{} should validate cleanly", f.display());
+        }
+    }
+
+    #[test]
+    fn all_invalid_fixtures_fail() {
+        let files = files_in(&root().join("tests/fixtures/invalid_configs"));
+        assert!(!files.is_empty());
+        for f in files {
+            assert!(!validate_file(&f), "{} should fail validation", f.display());
+        }
+    }
+
+    #[test]
+    fn json_and_toml_give_identical_results() {
+        let dir = root().join("configs");
+        for name in ["fiat-on-off-ramp", "remittance-anchor", "stablecoin-issuer"] {
+            let j = validate_file(&dir.join(format!("{name}.json")));
+            let t = validate_file(&dir.join(format!("{name}.toml")));
+            assert_eq!(j, t, "{name}: JSON and TOML results differ");
+        }
+    }
+
+    #[test]
+    fn malformed_inputs_fail() {
+        let dir = std::env::temp_dir().join("anchorkit_validate_unit");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, body) in [
+            ("empty.json", "{}"),
+            ("root_array.json", "[]"),
+            ("broken.json", "{"),
+            ("unsupported.txt", "x"),
+        ] {
+            let p = dir.join(name);
+            std::fs::write(&p, body).unwrap();
+            assert!(!validate_file(&p), "{name} should fail");
+        }
+    }
+
+    #[test]
+    fn endpoint_url_accepts_valid() {
+        assert_eq!(validate_endpoint_url("https://api.example.com/v1"), None);
+        assert_eq!(validate_endpoint_url("https://example.com:8443/path?q=1"), None);
+    }
+
+    #[test]
+    fn endpoint_url_rejects_invalid_with_precise_message() {
+        let cases = [
+            ("", "URL must not be empty"),
+            ("http://example.com", "URL must use HTTPS (http:// and other schemes are not allowed)"),
+            ("https://localhost/x", "URL must not use loopback address (localhost)"),
+            ("https://example.com:0", "URL port 0 is out of valid range (1-65535)"),
+            ("https://example.com:abc", "URL port 'abc' is not numeric"),
+            ("https://example..com", "URL domain must not contain consecutive dots"),
+        ];
+        for (url, msg) in cases {
+            assert_eq!(validate_endpoint_url(url).as_deref(), Some(msg), "url: {url}");
+        }
+    }
+}
