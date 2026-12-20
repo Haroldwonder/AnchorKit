@@ -231,6 +231,8 @@ mod capability_detection_tests;
 
 
 // Issue #1512 — batch revocation parity with the single-attestation path.
+#[cfg(test)]
+mod batch_revoke_tests;
 
 #[cfg(test)]
 mod anchor_health_score_tests;
