@@ -126,19 +126,19 @@ export function formatAmount(
 
   const formatLocale = locale ?? (typeof navigator !== 'undefined' ? navigator.language : 'en-US');
 
-  const formatter = new Intl.NumberFormat(formatLocale, {
-    style: 'currency',
-    currency: assetInfo.code,
-    currencyDisplay,
-    minimumFractionDigits: minimumFractionDigits ?? Math.min(decimals, 2),
-    maximumFractionDigits: maximumFractionDigits ?? decimals,
-    useGrouping,
-    compactDisplay,
-    signDisplay,
-  });
-
-  // Handle special case: if currency is not a valid ISO code, format as number + code
+  // Handle special case: if currency is not a valid ISO code, format as number + code.
+  // The constructor throws RangeError for malformed codes, so it must sit inside the try.
   try {
+    const formatter = new Intl.NumberFormat(formatLocale, {
+      style: 'currency',
+      currency: assetInfo.code,
+      currencyDisplay,
+      minimumFractionDigits: minimumFractionDigits ?? Math.min(decimals, 2),
+      maximumFractionDigits: maximumFractionDigits ?? decimals,
+      useGrouping,
+      compactDisplay,
+      signDisplay,
+    });
     return formatter.format(displayValue);
   } catch {
     // Fallback for non-ISO currency codes
