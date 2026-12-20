@@ -319,7 +319,6 @@ export const defaultMessages: MessageCatalog = {
   'common.jwtReceivedCheck': 'JWT received',
   'common.authSessionEstablishedCheck': 'Auth session established — expires in 24h',
   'common.authStatus': 'Auth Status',
-  'common.liveSessionMonitor': 'Live session monitor',
   'common.step': 'STEP',
 };
 
@@ -471,7 +470,6 @@ export const esMessages: MessageCatalog = {
   'common.jwtReceivedCheck': 'JWT recibido',
   'common.authSessionEstablishedCheck': 'Sesión de autenticación establecida — expira en 24h',
   'common.authStatus': 'Estado de autenticación',
-  'common.liveSessionMonitor': 'Monitor de sesión en vivo',
   'common.step': 'PASO',
 };
 
