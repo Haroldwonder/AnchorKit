@@ -64,3 +64,36 @@ pub fn exit_code_for_rpc_error(msg: &str) -> i32 {
 pub fn contract_id_missing() -> bool {
     !matches!(crate::settings::contract_id(), Ok(Some(_)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn documented_code_values() {
+        assert_eq!(codes::GENERIC, 1);
+        assert_eq!(codes::USAGE, 2);
+        assert_eq!(codes::CONFIG, 3);
+        assert_eq!(codes::NETWORK, 4);
+        assert_eq!(codes::CONTRACT, 5);
+    }
+
+    #[test]
+    fn help_text_lists_every_code() {
+        for n in 0..=5 {
+            assert!(EXIT_CODES_HELP.contains(&format!("  {}  ", n)));
+        }
+    }
+
+    #[test]
+    fn rpc_errors_map_to_categories() {
+        assert_eq!(exit_code_for_rpc_error("ANCHORKIT_CONTRACT_ID not set"), codes::CONFIG);
+        assert_eq!(exit_code_for_rpc_error("invalid secret key"), codes::CONFIG);
+        assert_eq!(exit_code_for_rpc_error("Invalid Stellar account address"), codes::USAGE);
+        assert_eq!(exit_code_for_rpc_error("value exceeds the maximum"), codes::USAGE);
+        assert_eq!(exit_code_for_rpc_error("contract returned error 7"), codes::CONTRACT);
+        assert_eq!(exit_code_for_rpc_error("record not found"), codes::CONTRACT);
+        assert_eq!(exit_code_for_rpc_error("simulation failed"), codes::CONTRACT);
+        assert_eq!(exit_code_for_rpc_error("connection refused"), codes::NETWORK);
+    }
+}

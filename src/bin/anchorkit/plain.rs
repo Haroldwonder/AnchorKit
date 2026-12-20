@@ -109,3 +109,38 @@ macro_rules! eprint {
         std::eprint!("{}", crate::plain::render_output(format!($($arg)*), false))
     };
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{is_decorative_char, to_plain_text};
+
+    #[test]
+    fn status_glyphs_become_ascii_labels() {
+        assert_eq!(to_plain_text("✅ done"), "[OK] done");
+        assert_eq!(to_plain_text("❌ bad"), "[ERROR] bad");
+        assert_eq!(to_plain_text("⚠ careful"), "[WARN] careful");
+    }
+
+    #[test]
+    fn emoji_are_stripped_with_trailing_space() {
+        assert_eq!(to_plain_text("🔍 Running"), "Running");
+        assert_eq!(to_plain_text("💡 Tip"), "Tip");
+    }
+
+    #[test]
+    fn box_drawing_becomes_ascii() {
+        assert_eq!(to_plain_text("┌─│"), "+-|");
+        assert_eq!(to_plain_text("a → b • c"), "a -> b - c");
+    }
+
+    #[test]
+    fn plain_output_has_no_emoji() {
+        let out = to_plain_text("🏥 Health ✅ ⏱ 5s ◈ ok");
+        assert!(out.chars().all(|c| !is_decorative_char(c)));
+    }
+
+    #[test]
+    fn ascii_text_is_unchanged() {
+        assert_eq!(to_plain_text("hello, world 123"), "hello, world 123");
+    }
+}

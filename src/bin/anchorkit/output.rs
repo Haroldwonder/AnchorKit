@@ -72,3 +72,18 @@ pub fn format_timestamp(ts: u64) -> String {
 
     format!("{}d {:02}h {:02}m {:02}s", days, hours, minutes, seconds)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::format_timestamp;
+
+    #[test]
+    fn format_timestamp_zero() {
+        assert_eq!(format_timestamp(0), "0d 00h 00m 00s");
+    }
+
+    #[test]
+    fn format_timestamp_mixed() {
+        assert_eq!(format_timestamp(86400 + 3600 * 2 + 60 * 3 + 4), "1d 02h 03m 04s");
+    }
+}
