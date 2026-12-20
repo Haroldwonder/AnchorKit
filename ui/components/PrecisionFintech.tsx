@@ -58,6 +58,8 @@ const chartData = [
 
 export default function PrecisionFintech() {
   const [activeTab, setActiveTab] = useState("overview");
+  const [activeRange, setActiveRange] = useState("1M");
+  const [activeTrade, setActiveTrade] = useState("BUY");
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
 
   const maxChart = Math.max(...chartData);
@@ -348,18 +350,20 @@ export default function PrecisionFintech() {
                     </div>
                   </div>
                   <div className="flex gap-1">
-                    {["1D", "1W", "1M", "3M", "YTD"].map((p, i) => (
+                    {["1D", "1W", "1M", "3M", "YTD"].map((p) => (
                       <button
                         key={p}
+                        aria-pressed={activeRange === p}
+                        onClick={() => setActiveRange(p)}
                         style={{
                           fontSize: 10,
                           letterSpacing: "0.1em",
                           padding: "4px 10px",
                           border: "1px solid",
-                          borderColor: i === 2 ? "var(--pf-mint)" : "var(--ak-border)",
-                          color: i === 2 ? "var(--pf-mint)" : "var(--ak-text-muted)",
+                          borderColor: activeRange === p ? "var(--pf-mint)" : "var(--ak-border)",
+                          color: activeRange === p ? "var(--pf-mint)" : "var(--ak-text-muted)",
                           background:
-                            i === 2 ? "var(--mint-dim)" : "transparent",
+                            activeRange === p ? "var(--mint-dim)" : "transparent",
                           cursor: "pointer",
                           fontFamily: "var(--pf-font-mono)",
                         }}
@@ -649,19 +653,21 @@ export default function PrecisionFintech() {
                   QUICK EXECUTE
                 </div>
                 <div className="flex gap-2 mb-5">
-                  {["BUY", "SELL", "SWAP"].map((a, i) => (
+                  {["BUY", "SELL", "SWAP"].map((a) => (
                     <button
                       key={a}
+                      aria-pressed={activeTrade === a}
+                      onClick={() => setActiveTrade(a)}
                       style={{
                         flex: 1,
                         padding: "8px 0",
                         fontSize: 10,
                         letterSpacing: "0.1em",
-                        background: i === 0 ? "var(--pf-mint)" : "transparent",
-                        color: i === 0 ? "#000" : "rgba(0,255,178,0.5)",
+                        background: activeTrade === a ? "var(--pf-mint)" : "transparent",
+                        color: activeTrade === a ? "#000" : "rgba(0,255,178,0.5)",
                         border: "1px solid",
                         borderColor:
-                          i === 0 ? "var(--pf-mint)" : "var(--pf-mint-border)",
+                          activeTrade === a ? "var(--pf-mint)" : "var(--pf-mint-border)",
                         cursor: "pointer",
                         fontFamily: "var(--pf-font-mono)",
                       }}
