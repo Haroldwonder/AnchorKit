@@ -7,16 +7,21 @@ use crate::exit_code;
 /// The complete set of valid service names for anchorkit register --services.
 const VALID_SERVICES: &[&str] = &["deposits", "withdrawals", "quotes", "kyc"];
 
+/// Returns the service names in a comma-separated list that are not valid.
+fn invalid_services(svc_str: &str) -> Vec<&str> {
+    svc_str
+        .split(',')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && !VALID_SERVICES.contains(s))
+        .collect()
+}
+
 pub fn run_register(address: &str, services: Option<&str>, endpoint: Option<&str>, output: &str) {
     validate_output_format(output);
 
     // Validate service names before doing anything else
     if let Some(svc_str) = services {
-        let invalid: Vec<&str> = svc_str
-            .split(',')
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty() && !VALID_SERVICES.contains(s))
-            .collect();
+        let invalid = invalid_services(svc_str);
 
         if !invalid.is_empty() {
             eprintln!(
@@ -108,5 +113,35 @@ pub fn run_register(address: &str, services: Option<&str>, endpoint: Option<&str
             println!("\n💡 Note: Replace <CONTRACT_ID> and <ADMIN_ACCOUNT> with actual values");
             println!("🔗 This will create actual on-chain transactions when executed with stellar CLI");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VALID_ADDR: &str = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+    #[test]
+    fn valid_address_is_accepted() {
+        assert!(is_valid_g_address(VALID_ADDR));
+    }
+
+    #[test]
+    fn invalid_strkeys_are_rejected() {
+        assert!(!is_valid_g_address("not-a-key"));
+        assert!(!is_valid_g_address(&VALID_ADDR.replacen('G', "S", 1)));
+        assert!(!is_valid_g_address(&VALID_ADDR[..55]));
+        assert!(!is_valid_g_address(&VALID_ADDR.to_lowercase()));
+    }
+
+    #[test]
+    fn known_services_are_valid() {
+        assert!(invalid_services("deposits, withdrawals,quotes,kyc").is_empty());
+    }
+
+    #[test]
+    fn unknown_services_are_reported() {
+        assert_eq!(invalid_services("deposits,bogus, nope"), vec!["bogus", "nope"]);
     }
 }
