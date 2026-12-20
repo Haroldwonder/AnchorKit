@@ -266,6 +266,9 @@ mod anchor_health_score_tests;
 #[cfg(test)]
 mod audit_log_offset_tests;
 
+#[cfg(test)]
+mod contract_config_tests;
+
 
 #[cfg(test)]
 mod payload_hash_vectors_tests;
