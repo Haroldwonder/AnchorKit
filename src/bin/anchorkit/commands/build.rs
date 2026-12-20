@@ -3,14 +3,22 @@
 use std::process::Command;
 use crate::exit_code;
 
+/// Arguments passed to `cargo` for a contract build.
+fn build_args(release: bool) -> Vec<&'static str> {
+    let mut args = vec!["build", "--target", "wasm32-unknown-unknown"];
+    if release {
+        args.push("--release");
+    }
+    args
+}
+
 pub fn run_build(release: bool) {
     println!("🔨 Building AnchorKit smart contract...");
-    
+
     let mut cmd = Command::new("cargo");
-    cmd.args(["build", "--target", "wasm32-unknown-unknown"]);
-    
+    cmd.args(build_args(release));
+
     if release {
-        cmd.arg("--release");
         println!("  Mode: Release (optimized)");
     } else {
         println!("  Mode: Debug");

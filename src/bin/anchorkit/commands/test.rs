@@ -3,19 +3,29 @@
 use std::process::Command;
 use crate::exit_code;
 
+/// Arguments passed to `cargo` for a test run.
+fn test_args(pattern: Option<&str>, verbose: bool) -> Vec<String> {
+    let mut args = vec!["test".to_string()];
+    if let Some(p) = pattern {
+        args.push(p.to_string());
+    }
+    if verbose {
+        args.push("--verbose".to_string());
+    }
+    args
+}
+
 pub fn run_test(pattern: Option<&str>, verbose: bool) {
     println!("🧪 Running contract tests...");
-    
+
     let mut cmd = Command::new("cargo");
-    cmd.arg("test");
-    
+    cmd.args(test_args(pattern, verbose));
+
     if let Some(p) = pattern {
-        cmd.arg(p);
         println!("  Pattern: {}", p);
     }
-    
+
     if verbose {
-        cmd.arg("--verbose");
         println!("  Mode: Verbose");
     }
     
