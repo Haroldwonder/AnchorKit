@@ -4,6 +4,18 @@ use crate::settings::{contract_id_or_placeholder, resolve_network, CONTRACT_ID_P
 use crate::validation::is_valid_g_address;
 use crate::exit_code;
 
+/// A payload hash must be a 64-character hex string (SHA-256).
+fn is_valid_payload_hash(hash: &str) -> bool {
+    hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// A schema ID is 1-32 ASCII letters, digits, or underscores.
+fn is_valid_schema_id(schema: &str) -> bool {
+    !schema.is_empty()
+        && schema.len() <= 32
+        && schema.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 pub fn run_attest(
     subject: &str,
     payload_hash: &str,
@@ -31,18 +43,13 @@ pub fn run_attest(
         std::process::exit(exit_code::USAGE);
     }
 
-    if payload_hash.len() != 64 || !payload_hash.chars().all(|c| c.is_ascii_hexdigit()) {
+    if !is_valid_payload_hash(payload_hash) {
         eprintln!("❌ Invalid payload hash format (expected 64-character hex string)");
         std::process::exit(exit_code::USAGE);
     }
 
     if let Some(schema) = schema_id {
-        let valid = !schema.is_empty()
-            && schema.len() <= 32
-            && schema
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_');
-        if !valid {
+        if !is_valid_schema_id(schema) {
             eprintln!("❌ Invalid schema ID (expected 1-32 letters, digits, or underscores)");
             std::process::exit(1);
         }
@@ -85,5 +92,33 @@ pub fn run_attest(
         println!("   (or pass --contract-id / set ANCHORKIT_CONTRACT_ID to fill in the contract)");
     } else {
         println!("💡 Note: Replace <ATTESTOR_ACCOUNT> with the attestor's account");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn payload_hash_accepts_64_hex_chars() {
+        assert!(is_valid_payload_hash(&"a".repeat(64)));
+        assert!(is_valid_payload_hash(&"0F".repeat(32)));
+    }
+
+    #[test]
+    fn payload_hash_rejects_bad_length_or_chars() {
+        assert!(!is_valid_payload_hash(""));
+        assert!(!is_valid_payload_hash(&"a".repeat(63)));
+        assert!(!is_valid_payload_hash(&"a".repeat(65)));
+        assert!(!is_valid_payload_hash(&"g".repeat(64)));
+    }
+
+    #[test]
+    fn schema_id_validation() {
+        assert!(is_valid_schema_id("kyc_v1"));
+        assert!(is_valid_schema_id(&"a".repeat(32)));
+        assert!(!is_valid_schema_id(""));
+        assert!(!is_valid_schema_id(&"a".repeat(33)));
+        assert!(!is_valid_schema_id("bad-id"));
     }
 }
