@@ -13,7 +13,7 @@ pub fn run_health(attestor: Option<&str>, watch: bool, interval: u64, output: &s
     let network = resolve_network(network_flag);
     if let Err(e) = health_config(&network) {
         eprintln!("❌ Health check not configured: {}", e);
-        std::process::exit(1);
+        std::process::exit(exit_code::CONFIG);
     }
 
     if watch {
