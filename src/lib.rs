@@ -255,6 +255,9 @@ mod sdk_config_tests;
 #[cfg(test)]
 mod transaction_state_tracker_tests;
 
+#[cfg(test)]
+mod streaming_flow_tests;
+
 
 // Issue #959 – Holder pagination edge cases (empty, exact, partial, out-of-range).
 
