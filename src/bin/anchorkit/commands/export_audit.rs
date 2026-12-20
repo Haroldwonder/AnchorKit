@@ -53,16 +53,7 @@ pub fn run_export_audit(format: &str, output: &str) {
         std::process::exit(if exit_code::contract_id_missing() { exit_code::CONFIG } else { exit_code::GENERIC });
     }
 
-    let content = match format {
-        "csv" => {
-            let mut out = String::from("id,operation,actor,timestamp,result\n");
-            for e in &entries {
-                out.push_str(&format!("{},{},{},{},{}\n", e.id, e.operation, e.actor, e.timestamp, e.result));
-            }
-            out
-        }
-        _ => serde_json::to_string_pretty(&entries).unwrap(),
-    };
+    let content = render_entries(&entries, format);
     std::fs::write(output, &content).unwrap_or_else(|e| {
         eprintln!("error: cannot write to {}: {}", output, e);
         std::process::exit(exit_code::GENERIC);
@@ -77,6 +68,20 @@ struct AuditEntry {
     actor: String,
     timestamp: u64,
     result: String,
+}
+
+/// Render audit entries in the requested format ("csv" or anything else for JSON).
+fn render_entries(entries: &[AuditEntry], format: &str) -> String {
+    match format {
+        "csv" => {
+            let mut out = String::from("id,operation,actor,timestamp,result\n");
+            for e in entries {
+                out.push_str(&format!("{},{},{},{},{}\n", e.id, e.operation, e.actor, e.timestamp, e.result));
+            }
+            out
+        }
+        _ => serde_json::to_string_pretty(entries).unwrap(),
+    }
 }
 
 fn fetch_audit_entries() -> Vec<AuditEntry> {
