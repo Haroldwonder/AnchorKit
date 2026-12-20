@@ -191,3 +191,36 @@ fn fetch_sessions_from_chain(limit: u64) -> Result<Vec<SessionRecord>, String> {
         Err(e) => Err(e),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> SessionRecord {
+        SessionRecord {
+            session_id: 7,
+            initiator: "GABCDEFGHIJKLMNOPQRSTUVWXYZ".to_string(),
+            created_at: 1_700_000_000,
+            operation_count: 3,
+            expires_at: 1_700_003_600,
+        }
+    }
+
+    #[test]
+    fn session_record_json_round_trip() {
+        let json = serde_json::to_string(&sample()).unwrap();
+        let back: SessionRecord = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.session_id, 7);
+        assert_eq!(back.initiator, "GABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        assert_eq!(back.operation_count, 3);
+        assert_eq!(back.expires_at, 1_700_003_600);
+    }
+
+    #[test]
+    fn session_record_json_has_expected_fields() {
+        let v = serde_json::to_value(sample()).unwrap();
+        for key in ["session_id", "initiator", "created_at", "operation_count", "expires_at"] {
+            assert!(v.get(key).is_some(), "missing field {key}");
+        }
+    }
+}
