@@ -170,6 +170,9 @@ pub const CONTRACT_VERSION: &str = "0.1.0";
 /// Maximum number of attestors that can be registered simultaneously.
 pub const MAX_ATTESTORS: u64 = 100;
 
+/// Maximum number of attestation IDs accepted by `revoke_attestations`.
+pub const MAX_REVOKE_BATCH_SIZE: u32 = 50;
+
 /// Hard ceiling for the configurable page size used by paginated reads such
 /// as `list_attestations`. Values above this would make a single call read
 /// thousands of entries and exceed the host budget (#1429).
@@ -1144,6 +1147,24 @@ impl AnchorKitContract {
             (symbol_short!("attest"), symbol_short!("revoked"), attestation_id),
             attestor.clone(),
         );
+    }
+
+    /// Revoke several attestations issued by `attestor` in one call (#1512).
+    ///
+    /// Every ID goes through `revoke_attestation_core`, so each revoked ID
+    /// emits the same event as the single-attestation path. The call is
+    /// all-or-nothing: any unknown ID or attestation issued by another
+    /// attestor aborts the whole batch. An empty batch is a no-op, and
+    /// batches larger than `MAX_REVOKE_BATCH_SIZE` are rejected.
+    pub fn revoke_attestations(env: Env, attestor: Address, ids: Vec<u64>) {
+        Self::require_not_paused(&env);
+        attestor.require_auth();
+        if ids.len() > MAX_REVOKE_BATCH_SIZE {
+            panic_with_error!(&env, ErrorCode::ValidationError);
+        }
+        for id in ids.iter() {
+            Self::revoke_attestation_core(&env, &attestor, id);
+        }
     }
 
     /// Extend the expiry of an attestation (#1513).
