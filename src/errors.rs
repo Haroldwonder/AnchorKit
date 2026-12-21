@@ -83,6 +83,7 @@ use alloc::string::String;
 /// | 128  | EndpointNotSet              |
 /// | 129  | AuditLogNotFound            |
 /// | 130  | SchemaNotFound              |
+/// | 131  | QuoteCancelled              |
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -134,6 +135,7 @@ pub enum ErrorCode {
     EndpointNotSet = 128,
     AuditLogNotFound = 129,
     SchemaNotFound = 130,
+    QuoteCancelled = 131,
 }
 
 impl ErrorCode {
@@ -186,6 +188,7 @@ impl ErrorCode {
             ErrorCode::EndpointNotSet => "Attestor has no endpoint configured",
             ErrorCode::AuditLogNotFound => "Audit log entry not found",
             ErrorCode::SchemaNotFound => "Attestation schema is not registered",
+            ErrorCode::QuoteCancelled => "Quote has been cancelled",
             ErrorCode::NotInitialized => "Contract is not initialized",
         }
     }

@@ -233,6 +233,8 @@ mod routing_tests;
 mod routing_property_tests;
 #[cfg(test)]
 mod routing_score_tests;
+#[cfg(test)]
+mod quote_lifecycle_tests;
 
 
 
