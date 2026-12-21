@@ -305,6 +305,7 @@ mod sdk_config_tests;
 
 #[cfg(test)]
 mod schema_registry_tests;
+mod attestor_cap_batch_tests;
 
 
 // Issue #959 – Holder pagination edge cases (empty, exact, partial, out-of-range).
