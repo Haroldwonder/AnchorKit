@@ -315,6 +315,9 @@ mod compute_payload_hash_tests;
 #[cfg(test)]
 mod credential_storage_tests;
 
+#[cfg(test)]
+mod replay_window_tests;
+
 
 
 #[cfg(all(test, feature = "std"))]
