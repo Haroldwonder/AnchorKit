@@ -344,6 +344,8 @@ mod attestation_pagination_tests;
 mod holder_pagination_tests;
 
 // Issue #958 – Forced-transfer audit record integrity.
+#[cfg(test)]
+mod forced_transfer_audit_tests;
 
 // Issue #956 – Rent vs capital claim separation regression.
 
