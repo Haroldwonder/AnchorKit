@@ -231,6 +231,8 @@ mod routing_tests;
 
 #[cfg(all(test, feature = "proptest-tests"))]
 mod routing_property_tests;
+#[cfg(test)]
+mod routing_score_tests;
 
 
 
