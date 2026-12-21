@@ -240,6 +240,8 @@ mod routing_score_tests;
 mod quote_lifecycle_tests;
 #[cfg(test)]
 mod attestor_suspension_tests;
+#[cfg(test)]
+mod get_attestation_tests;
 
 
 
