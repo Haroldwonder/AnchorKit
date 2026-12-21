@@ -82,6 +82,10 @@ struct Cli {
     /// Read the signing secret key from the OS keyring (service "anchorkit", user "default")
     #[arg(long, global = true)]
     secret_keyring: bool,
+    /// File containing the signing secret key. Takes precedence over the
+    /// STELLAR_SECRET_KEY / SOROBAN_SECRET_KEY / ANCHORKIT_SECRET_KEY env vars.
+    #[arg(long, global = true, value_name = "PATH")]
+    secret_file: Option<String>,
     #[command(subcommand)]
     command: Commands,
 }
@@ -335,8 +339,38 @@ enum SessionAction {
     },
 }
 
+/// Resolve the signing secret: `--secret-file`, then the env var, then the
+/// keyring. Errors never include the secret itself.
+fn resolve_secret(
+    file: Option<&str>,
+    env_value: Option<String>,
+    keyring: impl FnOnce() -> Option<String>,
+) -> Result<Option<String>, String> {
+    if let Some(path) = file {
+        let raw = std::fs::read_to_string(path)
+            .map_err(|e| format!("could not read secret file {path}: {}", e.kind()))?;
+        let secret = raw.trim();
+        if secret.is_empty() {
+            return Err(format!("secret file {path} is empty"));
+        }
+        return Ok(Some(secret.to_string()));
+    }
+    Ok(env_value.filter(|v| !v.trim().is_empty()).or_else(keyring))
+}
+
 fn main() {
     let cli = Cli::parse();
+    if cli.secret_file.is_some() {
+        let env_value = std::env::var("STELLAR_SECRET_KEY").ok();
+        match resolve_secret(cli.secret_file.as_deref(), env_value, || None) {
+            Ok(Some(secret)) => std::env::set_var("STELLAR_SECRET_KEY", secret),
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::exit(exit_code::CONFIG);
+            }
+        }
+    }
     if cli.plain {
         plain::FORCE_PLAIN.store(true, Ordering::Relaxed);
     }
@@ -410,5 +444,48 @@ fn main() {
                 session::run_session_list(&format, pretty, limit)
             }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_file(name: &str, content: &str) -> String {
+        let path = std::env::temp_dir().join(format!("anchorkit_secret_{}_{name}", std::process::id()));
+        std::fs::write(&path, content).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn file_wins_over_env_and_keyring() {
+        let path = temp_file("order", "SFILE\n");
+        let got = resolve_secret(Some(&path), Some("SENV".into()), || Some("SKEY".into()));
+        assert_eq!(got.unwrap().as_deref(), Some("SFILE"));
+    }
+
+    #[test]
+    fn env_wins_over_keyring() {
+        let got = resolve_secret(None, Some("SENV".into()), || Some("SKEY".into()));
+        assert_eq!(got.unwrap().as_deref(), Some("SENV"));
+    }
+
+    #[test]
+    fn keyring_is_last_resort() {
+        let got = resolve_secret(None, None, || Some("SKEY".into()));
+        assert_eq!(got.unwrap().as_deref(), Some("SKEY"));
+    }
+
+    #[test]
+    fn empty_secret_file_is_rejected() {
+        let path = temp_file("empty", "  \n");
+        let err = resolve_secret(Some(&path), Some("SENV".into()), || None).unwrap_err();
+        assert!(err.contains("empty"));
+    }
+
+    #[test]
+    fn errors_do_not_leak_secret() {
+        let err = resolve_secret(Some("/nonexistent/secret"), Some("SENV".into()), || None).unwrap_err();
+        assert!(!err.contains("SENV"));
     }
 }
