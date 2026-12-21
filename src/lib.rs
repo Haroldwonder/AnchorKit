@@ -220,6 +220,9 @@ mod is_initialized_tests;
 mod close_session_tests;
 
 #[cfg(test)]
+mod pause_tests;
+
+#[cfg(test)]
 mod anchor_info_discovery_tests;
 
 #[cfg(test)]
