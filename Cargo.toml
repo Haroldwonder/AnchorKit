@@ -70,6 +70,7 @@ rand = "0.8"
 proptest = { version = "1.4", default-features = false, features = ["std"] }
 criterion = "0.5"
 assert_cmd = "2"
+predicates = "3"
 
 # Benchmark suite for contract hot paths (issue #738). Uses criterion with a
 # custom harness; run with `cargo bench`.
