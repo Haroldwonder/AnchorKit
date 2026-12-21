@@ -295,9 +295,18 @@ mod attestor_endpoint_tests;
 
 #[cfg(test)]
 mod contract_health_tests;
+
+#[cfg(test)]
 mod new_features_tests;
+
+#[cfg(test)]
 mod issue_1355_1362_1364_tests;
+
+#[cfg(test)]
 mod compute_payload_hash_tests;
+
+#[cfg(test)]
+mod credential_storage_tests;
 
 
 
@@ -306,6 +315,8 @@ mod sdk_config_tests;
 
 #[cfg(test)]
 mod schema_registry_tests;
+
+#[cfg(test)]
 mod attestor_cap_batch_tests;
 
 
@@ -320,6 +331,8 @@ mod typed_distribution_separation_tests;
 
 #[cfg(test)]
 mod session_expiry_error_tests;
+
+#[cfg(test)]
 mod attestation_pagination_tests;
 
 
