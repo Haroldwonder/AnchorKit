@@ -297,6 +297,7 @@ mod attestor_endpoint_tests;
 mod contract_health_tests;
 mod new_features_tests;
 mod issue_1355_1362_1364_tests;
+mod compute_payload_hash_tests;
 
 
 
