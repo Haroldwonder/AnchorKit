@@ -244,9 +244,8 @@ Part of the AnchorKit project - MIT License
 ## Related Documentation
 
 - [AnchorKit Main README](../README.md)
-- [API Specification](../API_SPEC.md)
+- [API Reference](../docs/API_REFERENCE.md)
 - [Design System](../docs/DESIGN_SYSTEM.md)
-- [Skeleton Loaders](../SKELETON_LOADERS.md)
 
 ---
 

@@ -161,7 +161,6 @@ If you prefer the Stellar JavaScript SDK, use its contract invocation API instea
 
 ### Feature Documentation
 - **[docs/features/ANCHOR_INFO_DISCOVERY.md](./docs/features/ANCHOR_INFO_DISCOVERY.md)** - Anchor info discovery service (stellar.toml)
-- **[docs/features/ANCHOR_ADAPTER.md](./docs/features/ANCHOR_ADAPTER.md)** - Unified anchor adapter interface
 - **[docs/features/METADATA_CACHE.md](./docs/features/METADATA_CACHE.md)** - Metadata and capabilities caching
 - **[docs/features/REQUEST_ID_PROPAGATION.md](./docs/features/REQUEST_ID_PROPAGATION.md)** - Request ID tracking and tracing
 - **[docs/features/LOGGING.md](./docs/features/LOGGING.md)** - Observability: tracing spans, audit log, events
@@ -194,8 +193,10 @@ See **[docs/README.md](./docs/README.md)** for the complete documentation index.
 - **[Generated rustdoc](https://haroldwonder.github.io/AnchorKit/)** - Auto-generated API docs published on push to `main` (see `.github/workflows/docs.yml`). The generated reference mirrors the code, so it stays in sync with the contract surface.
 - **[docs/API_REFERENCE.md](./docs/API_REFERENCE.md)** - Hand-written API reference (kept for historical context).
 
-### End-to-End Tutorials
-- **[docs/guides/END_TO_END_TUTORIAL.md](./docs/guides/END_TO_END_TUTORIAL.md)** - Walkthrough: deploy to testnet → initialize → register attestor → SEP-10 auth → SEP-6 deposit → submit attestation → query and revoke.
+### Walkthroughs and Examples
+- **[QUICK_START.md](./QUICK_START.md)** - Build, configure, validate, and register an attestor on testnet
+- **[docs/features/SEP10_AUTH.md](./docs/features/SEP10_AUTH.md)** - SEP-10 authentication flow
+- **[examples/attestation_verification_example.ts](./examples/attestation_verification_example.ts)** - Attestation verification example
 
 ## New API Methods
 
