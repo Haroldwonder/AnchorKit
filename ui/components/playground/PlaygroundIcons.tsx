@@ -1,9 +1,12 @@
-export const SunIcon = () => (
+import type { SVGProps } from 'react';
+
+export const SunIcon = (props: SVGProps<SVGSVGElement>) => (
   <svg
     className="w-3.5 h-3.5"
     fill="none"
     stroke="currentColor"
     viewBox="0 0 24 24"
+    {...props}
   >
     <circle cx="12" cy="12" r="5" strokeWidth={2} />
     <path
@@ -14,12 +17,13 @@ export const SunIcon = () => (
   </svg>
 );
 
-export const MoonIcon = () => (
+export const MoonIcon = (props: SVGProps<SVGSVGElement>) => (
   <svg
     className="w-3.5 h-3.5"
     fill="none"
     stroke="currentColor"
     viewBox="0 0 24 24"
+    {...props}
   >
     <path
       strokeLinecap="round"
