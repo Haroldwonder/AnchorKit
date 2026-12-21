@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { isDocumentHidden, subscribeToVisibility } from './visibility';
+import { isValidAttestor } from './strkey';
 
 // --- Public types ---
 
