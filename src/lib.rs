@@ -291,6 +291,7 @@ mod attestor_endpoint_tests;
 
 #[cfg(test)]
 mod contract_health_tests;
+mod new_features_tests;
 
 
 
