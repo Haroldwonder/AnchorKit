@@ -363,3 +363,40 @@ fn build_init_config(
 
     config
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn validate_network_accepts_aliases_and_rejects_unknown() {
+        assert_eq!(validate_network("testnet").unwrap(), "stellar-testnet");
+        assert_eq!(validate_network(" STELLAR-MAINNET ").unwrap(), "stellar-mainnet");
+        assert_eq!(validate_network("3").unwrap(), "stellar-futurenet");
+        assert!(validate_network("devnet").is_err());
+    }
+
+    #[test]
+    fn validate_rpc_url_requires_https() {
+        assert_eq!(validate_rpc_url("https://rpc.example.com").unwrap(), "https://rpc.example.com");
+        assert!(validate_rpc_url("http://rpc.example.com").is_err());
+        assert!(validate_rpc_url("").is_err());
+    }
+
+    #[test]
+    fn config_output_path_writes_json_under_configs() {
+        assert_eq!(config_output_path("my-anchor"), std::path::PathBuf::from("configs/my-anchor.json"));
+    }
+
+    #[test]
+    fn build_init_config_includes_optional_contract_id() {
+        let config = build_init_config("my-anchor", "stellar-testnet", "GADMIN", "https://rpc.example.com", None);
+        assert_eq!(config["contract"]["name"], json!("my-anchor"));
+        assert_eq!(config["deployment"]["rpc_endpoint"], json!("https://rpc.example.com"));
+        assert!(config["deployment"].get("contract_id").is_none());
+
+        let config = build_init_config("my-anchor", "stellar-mainnet", "GADMIN", "https://rpc.example.com", Some("CABC"));
+        assert_eq!(config["deployment"]["contract_id"], json!("CABC"));
+    }
+}
