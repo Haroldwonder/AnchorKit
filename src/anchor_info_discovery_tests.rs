@@ -1,12 +1,12 @@
-#![cfg(test)]
-
-mod anchor_info_discovery_tests {
+mod tests {
     use soroban_sdk::{
         testutils::{Address as _, Ledger, LedgerInfo},
         Address, Env, String, Vec,
     };
 
-    use crate::contract::{AnchorKitContract, AnchorKitContractClient, AssetInfo, FiatCurrency, StellarToml};
+    use crate::contract::{
+        AnchorKitContract, AnchorKitContractClient, AssetInfo, FiatCurrency, StellarToml,
+    };
 
     fn make_env() -> Env {
         let env = Env::default();
@@ -17,7 +17,7 @@ mod anchor_info_discovery_tests {
     fn set_ledger(env: &Env, timestamp: u64) {
         env.ledger().set(LedgerInfo {
             timestamp,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -95,8 +95,9 @@ mod anchor_info_discovery_tests {
         });
     }
 
-    fn setup(env: &Env) -> (AnchorKitContractClient, Address) {
-        let contract_id = env.register_contract(None, AnchorKitContract);
+    fn setup<'a>(env: &'a Env) -> (AnchorKitContractClient<'a>, Address) {
+        let admin = Address::generate(env);
+        let contract_id = env.register(AnchorKitContract, (admin,));
         let client = AnchorKitContractClient::new(env, &contract_id);
         let anchor = Address::generate(env);
         register_anchor(env, &client, &anchor);
@@ -109,7 +110,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         let toml = client.get_anchor_toml(&anchor);
         assert_eq!(toml.version, String::from_str(&env, "2.0.0"));
@@ -141,7 +147,12 @@ mod anchor_info_discovery_tests {
             claimable_balance_supported: false,
         };
 
-        client.fetch_anchor_info(&anchor, &toml_no_key, &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &toml_no_key,
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         let toml = client.get_anchor_toml(&anchor);
         assert_eq!(toml.signing_key, None);
@@ -153,11 +164,22 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         let toml = client.get_anchor_toml(&anchor);
-        assert_eq!(toml.network_passphrase, String::from_str(&env, "Test SDF Network ; September 2015"));
-        assert_eq!(toml.transfer_server, String::from_str(&env, "https://api.example.com"));
+        assert_eq!(
+            toml.network_passphrase,
+            String::from_str(&env, "Test SDF Network ; September 2015")
+        );
+        assert_eq!(
+            toml.transfer_server,
+            String::from_str(&env, "https://api.example.com")
+        );
     }
 
     #[test]
@@ -176,7 +198,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 1000);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(1u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(1u64),
+        );
 
         set_ledger(&env, 1002);
         let result = client.try_get_anchor_toml(&anchor);
@@ -191,21 +218,40 @@ mod anchor_info_discovery_tests {
 
         // Override TTL to 7200s; cache should still be valid at timestamp 5000
         // (1000 + 7200 = 8200 > 5000)
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(7200u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(7200u64),
+        );
         set_ledger(&env, 5000);
-        assert!(client.try_get_anchor_toml(&anchor).is_ok(), "cache should be valid within custom TTL");
+        assert!(
+            client.try_get_anchor_toml(&anchor).is_ok(),
+            "cache should be valid within custom TTL"
+        );
 
         // At timestamp 9000: 1000 + 7200 = 8200 < 9000, so expired
         set_ledger(&env, 9000);
-        assert!(client.try_get_anchor_toml(&anchor).is_err(), "cache should be expired after custom TTL");
+        assert!(
+            client.try_get_anchor_toml(&anchor).is_err(),
+            "cache should be expired after custom TTL"
+        );
 
         // None falls back to default 3600s TTL
         let anchor2 = Address::generate(&env);
         register_anchor(&env, &client, &anchor2);
         set_ledger(&env, 1000);
-        client.fetch_anchor_info(&anchor2, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &None);
+        client.fetch_anchor_info(
+            &anchor2,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &None,
+        );
         set_ledger(&env, 5000);
-        assert!(client.try_get_anchor_toml(&anchor2).is_err(), "default 3600s TTL should expire at 5000");
+        assert!(
+            client.try_get_anchor_toml(&anchor2).is_err(),
+            "default 3600s TTL should expire at 5000"
+        );
     }
 
     #[test]
@@ -214,12 +260,17 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         let assets = client.get_anchor_assets(&anchor);
         assert_eq!(assets.len(), 2);
-        assert!(assets.contains(&String::from_str(&env, "USDC")));
-        assert!(assets.contains(&String::from_str(&env, "XLM")));
+        assert!(assets.contains(String::from_str(&env, "USDC")));
+        assert!(assets.contains(String::from_str(&env, "XLM")));
     }
 
     #[test]
@@ -228,7 +279,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         let info = client.get_anchor_asset_info(&anchor, &String::from_str(&env, "USDC"));
         assert_eq!(info.issuer, String::from_str(&env, "GABC123"));
@@ -241,7 +297,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         let result = client.try_get_anchor_asset_info(&anchor, &String::from_str(&env, "BTC"));
         assert!(result.is_err());
@@ -268,7 +329,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         let (min, max) = client.get_anchor_deposit_limits(&anchor, &String::from_str(&env, "USDC"));
         assert_eq!(min, 1000);
@@ -283,7 +349,10 @@ mod anchor_info_discovery_tests {
         let (client, anchor) = setup(&env);
 
         let result = client.try_get_anchor_deposit_limits(&anchor, &String::from_str(&env, "USDC"));
-        assert!(result.is_err(), "expected CacheNotFound error for uncached anchor");
+        assert!(
+            result.is_err(),
+            "expected CacheNotFound error for uncached anchor"
+        );
     }
 
     #[test]
@@ -292,9 +361,15 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
-        let (min, max) = client.get_anchor_withdrawal_limits(&anchor, &String::from_str(&env, "USDC"));
+        let (min, max) =
+            client.get_anchor_withdrawal_limits(&anchor, &String::from_str(&env, "USDC"));
         assert_eq!(min, 500);
         assert_eq!(max, 500_000);
     }
@@ -306,8 +381,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        let result = client.try_get_anchor_withdrawal_limits(&anchor, &String::from_str(&env, "USDC"));
-        assert!(result.is_err(), "expected CacheNotFound error for uncached anchor");
+        let result =
+            client.try_get_anchor_withdrawal_limits(&anchor, &String::from_str(&env, "USDC"));
+        assert!(
+            result.is_err(),
+            "expected CacheNotFound error for uncached anchor"
+        );
     }
 
     #[test]
@@ -316,9 +395,15 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
-        let (fixed, percent) = client.get_anchor_deposit_fees(&anchor, &String::from_str(&env, "USDC"));
+        let (fixed, percent) =
+            client.get_anchor_deposit_fees(&anchor, &String::from_str(&env, "USDC"));
         assert_eq!(fixed, 100);
         assert_eq!(percent, 10);
     }
@@ -329,9 +414,15 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
-        let (fixed, percent) = client.get_anchor_withdrawal_fees(&anchor, &String::from_str(&env, "USDC"));
+        let (fixed, percent) =
+            client.get_anchor_withdrawal_fees(&anchor, &String::from_str(&env, "USDC"));
         assert_eq!(fixed, 50);
         assert_eq!(percent, 5);
     }
@@ -342,7 +433,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         assert!(client.anchor_supports_deposits(&anchor, &String::from_str(&env, "USDC")));
     }
@@ -353,7 +449,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         assert!(client.anchor_supports_withdrawals(&anchor, &String::from_str(&env, "USDC")));
     }
@@ -364,7 +465,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
         let _ = client.get_anchor_toml(&anchor);
 
         client.refresh_anchor_info(&anchor, &true);
@@ -380,8 +486,13 @@ mod anchor_info_discovery_tests {
         let (client, anchor) = setup(&env);
 
         // Cache with 3600s TTL
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
-        
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
+
         // At 2000, still valid
         set_ledger(&env, 2000);
         client.refresh_anchor_info(&anchor, &false);
@@ -405,7 +516,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         let usdc_info = client.get_anchor_asset_info(&anchor, &String::from_str(&env, "USDC"));
         let xlm_info = client.get_anchor_asset_info(&anchor, &String::from_str(&env, "XLM"));
@@ -420,7 +536,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         let info = client.get_anchor_asset_info(&anchor, &String::from_str(&env, "XLM"));
         assert_eq!(info.issuer, String::from_str(&env, "native"));
@@ -468,8 +589,18 @@ mod anchor_info_discovery_tests {
             claimable_balance_supported: false,
         };
 
-        client.fetch_anchor_info(&anchor1, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
-        client.fetch_anchor_info(&anchor2, &toml2, &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor1,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
+        client.fetch_anchor_info(
+            &anchor2,
+            &toml2,
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         let info1 = client.get_anchor_asset_info(&anchor1, &String::from_str(&env, "USDC"));
         let info2 = client.get_anchor_asset_info(&anchor2, &String::from_str(&env, "USDC"));
@@ -486,10 +617,17 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
-        let (dep_min, dep_max) = client.get_anchor_deposit_limits(&anchor, &String::from_str(&env, "USDC"));
-        let (wit_min, wit_max) = client.get_anchor_withdrawal_limits(&anchor, &String::from_str(&env, "USDC"));
+        let (dep_min, dep_max) =
+            client.get_anchor_deposit_limits(&anchor, &String::from_str(&env, "USDC"));
+        let (wit_min, wit_max) =
+            client.get_anchor_withdrawal_limits(&anchor, &String::from_str(&env, "USDC"));
 
         assert!(dep_min < dep_max);
         assert!(wit_min < wit_max);
@@ -505,10 +643,17 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
-        let (dep_fixed, dep_pct) = client.get_anchor_deposit_fees(&anchor, &String::from_str(&env, "USDC"));
-        let (wit_fixed, wit_pct) = client.get_anchor_withdrawal_fees(&anchor, &String::from_str(&env, "USDC"));
+        let (dep_fixed, dep_pct) =
+            client.get_anchor_deposit_fees(&anchor, &String::from_str(&env, "USDC"));
+        let (wit_fixed, wit_pct) =
+            client.get_anchor_withdrawal_fees(&anchor, &String::from_str(&env, "USDC"));
 
         assert_eq!(dep_fixed, 100);
         assert_eq!(dep_pct, 10);
@@ -523,7 +668,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         // USDC and XLM both use 7 decimals on Stellar (the default)
         let usdc = client.get_anchor_asset_info(&anchor, &String::from_str(&env, "USDC"));
@@ -566,7 +716,12 @@ mod anchor_info_discovery_tests {
         };
         let anchor2 = Address::generate(&env);
         register_anchor(&env, &client, &anchor2);
-        client.fetch_anchor_info(&anchor2, &toml_btc, &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor2,
+            &toml_btc,
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
         let btcln = client.get_anchor_asset_info(&anchor2, &String::from_str(&env, "BTCLN"));
         assert_eq!(btcln.decimals, 8);
     }
@@ -578,16 +733,35 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         // XLM asset has fee_fixed = 0 and fee_percent = 0 (see xlm_asset helper)
-        let (dep_fixed, dep_pct) = client.get_anchor_deposit_fees(&anchor, &String::from_str(&env, "XLM"));
-        let (wit_fixed, wit_pct) = client.get_anchor_withdrawal_fees(&anchor, &String::from_str(&env, "XLM"));
+        let (dep_fixed, dep_pct) =
+            client.get_anchor_deposit_fees(&anchor, &String::from_str(&env, "XLM"));
+        let (wit_fixed, wit_pct) =
+            client.get_anchor_withdrawal_fees(&anchor, &String::from_str(&env, "XLM"));
 
-        assert_eq!(dep_fixed, 0, "zero-fee anchor deposit fixed fee should be 0");
-        assert_eq!(dep_pct, 0, "zero-fee anchor deposit percent fee should be 0");
-        assert_eq!(wit_fixed, 0, "zero-fee anchor withdrawal fixed fee should be 0");
-        assert_eq!(wit_pct, 0, "zero-fee anchor withdrawal percent fee should be 0");
+        assert_eq!(
+            dep_fixed, 0,
+            "zero-fee anchor deposit fixed fee should be 0"
+        );
+        assert_eq!(
+            dep_pct, 0,
+            "zero-fee anchor deposit percent fee should be 0"
+        );
+        assert_eq!(
+            wit_fixed, 0,
+            "zero-fee anchor withdrawal fixed fee should be 0"
+        );
+        assert_eq!(
+            wit_pct, 0,
+            "zero-fee anchor withdrawal percent fee should be 0"
+        );
     }
 
     #[test]
@@ -635,7 +809,12 @@ mod anchor_info_discovery_tests {
             claimable_balance_supported: false,
         };
 
-        client.fetch_anchor_info(&anchor, &toml, &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &toml,
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         let result = client.get_anchor_currencies(&anchor);
         assert_eq!(result.len(), 2);
@@ -658,7 +837,12 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        client.fetch_anchor_info(&anchor, &sample_toml(&env), &String::from_str(&env, "Test SDF Network ; September 2015"), &Some(3600u64));
+        client.fetch_anchor_info(
+            &anchor,
+            &sample_toml(&env),
+            &String::from_str(&env, "Test SDF Network ; September 2015"),
+            &Some(3600u64),
+        );
 
         let result = client.get_anchor_currencies(&anchor);
         assert_eq!(result.len(), 0, "sample_toml has no fiat currencies");
@@ -689,7 +873,8 @@ mod anchor_info_discovery_tests {
         set_ledger(&env, 0);
         let (client, anchor) = setup(&env);
 
-        let result = client.try_get_anchor_withdrawal_limits(&anchor, &String::from_str(&env, "USDC"));
+        let result =
+            client.try_get_anchor_withdrawal_limits(&anchor, &String::from_str(&env, "USDC"));
         assert_eq!(
             result.unwrap_err().unwrap(),
             crate::errors::ErrorCode::CacheNotFound,
@@ -700,7 +885,8 @@ mod anchor_info_discovery_tests {
     fn test_fetch_anchor_info_rejects_unregistered_anchor() {
         let env = make_env();
         set_ledger(&env, 0);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin,));
         let client = AnchorKitContractClient::new(&env, &contract_id);
         let stranger = Address::generate(&env);
 
@@ -713,9 +899,12 @@ mod anchor_info_discovery_tests {
 
         assert_eq!(
             result.unwrap_err().unwrap(),
-            crate::errors::ErrorCode::AttestorNotRegistered,
+            crate::errors::ErrorCode::AttestorNotRegistered.into(),
         );
-        assert!(client.try_get_anchor_toml(&stranger).is_err(), "nothing must be cached");
+        assert!(
+            client.try_get_anchor_toml(&stranger).is_err(),
+            "nothing must be cached"
+        );
     }
 
     #[test]
@@ -733,11 +922,12 @@ mod anchor_info_discovery_tests {
 
         let overflow = Address::generate(&env);
         register_anchor(&env, &client, &overflow);
-        let result = client.try_fetch_anchor_info(&overflow, &sample_toml(&env), &network, &Some(3600u64));
+        let result =
+            client.try_fetch_anchor_info(&overflow, &sample_toml(&env), &network, &Some(3600u64));
 
         assert_eq!(
             result.unwrap_err().unwrap(),
-            crate::errors::ErrorCode::AttestorCapExceeded,
+            crate::errors::ErrorCode::AttestorCapExceeded.into(),
         );
     }
 }

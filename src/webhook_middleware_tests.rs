@@ -1,9 +1,10 @@
-#![cfg(test)]
+mod tests {
+    use soroban_sdk::{
+        testutils::{Address as _, Ledger, LedgerInfo},
+        Address, Bytes, Env, String,
+    };
 
-mod webhook_middleware_tests {
-    use soroban_sdk::{testutils::{Address as _, Ledger, LedgerInfo}, Address, Bytes, Env, String};
-
-    use ed25519_dalek::{Signer, SigningKey};
+    use ed25519_dalek::SigningKey;
     use rand::rngs::OsRng;
 
     use crate::contract::{AnchorKitContract, AnchorKitContractClient};
@@ -18,7 +19,7 @@ mod webhook_middleware_tests {
     fn set_ledger(env: &Env, timestamp: u64) {
         env.ledger().set(LedgerInfo {
             timestamp,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -28,11 +29,11 @@ mod webhook_middleware_tests {
         });
     }
 
-    fn setup(env: &Env) -> (AnchorKitContractClient, Address) {
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        let client = AnchorKitContractClient::new(env, &contract_id);
+    fn setup<'a>(env: &'a Env) -> (AnchorKitContractClient<'a>, Address) {
         let admin = Address::generate(env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        let client = AnchorKitContractClient::new(env, &contract_id);
+        client.initialize(&100_u64, &None, &None);
         (client, admin)
     }
 
@@ -45,7 +46,7 @@ mod webhook_middleware_tests {
         let env = Env::default();
         env.ledger().set(LedgerInfo {
             timestamp: 0,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -57,7 +58,10 @@ mod webhook_middleware_tests {
         // G-addresses are Stellar account addresses (56 chars), not Soroban contract
         // addresses (C-addresses, 58 chars). Parsing one as Address panics with
         // "unexpected strkey length".
-        let g_address = String::from_str(&env, "GBBD6A7KNZF5WNWQEPZP5DYJD2AYUTLXRB6VXJ4RCX4RTNPPQVNF3GQ");
+        let g_address = String::from_str(
+            &env,
+            "GBBD6A7KNZF5WNWQEPZP5DYJD2AYUTLXRB6VXJ4RCX4RTNPPQVNF3GQ",
+        );
         let _ = Address::from_string(&g_address);
     }
 
@@ -100,7 +104,15 @@ mod webhook_middleware_tests {
 
         let subject = Address::generate(&env);
         let payload_hash = Bytes::from_slice(&env, &[0xBEu8; 32]);
-        let sig = sign_attestation(&env, &sk, &client.address, &attestor, &subject, 1_000_000u64, &payload_hash);
+        let sig = sign_attestation(
+            &env,
+            &sk,
+            &client.address,
+            &attestor,
+            &subject,
+            1_000_000u64,
+            &payload_hash,
+        );
 
         // First submission succeeds.
         client.submit_attestation(&attestor, &subject, &1_000_000u64, &payload_hash, &sig);

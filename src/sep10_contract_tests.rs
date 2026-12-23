@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use ed25519_dalek::SigningKey;
 use soroban_sdk::{
     testutils::{Address as _, Ledger, LedgerInfo},
@@ -17,7 +15,7 @@ const NOW: u64 = 1_700_000_000;
 fn set_ledger(env: &Env, timestamp: u64) {
     env.ledger().set(LedgerInfo {
         timestamp,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 100,
         network_id: Default::default(),
         base_reserve: 100,
@@ -27,13 +25,13 @@ fn set_ledger(env: &Env, timestamp: u64) {
     });
 }
 
-fn setup(env: &Env) -> (AnchorKitContractClient, Address) {
+fn setup<'a>(env: &'a Env) -> (AnchorKitContractClient<'a>, Address) {
     env.mock_all_auths();
     set_ledger(env, NOW);
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(env, &contract_id);
     let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
     (client, admin)
 }
 

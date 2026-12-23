@@ -5,7 +5,7 @@
 /// These tests verify that multi-step anchor flows produce the expected
 /// on-chain state at each polling point.
 #[cfg(test)]
-mod streaming_flow_tests {
+mod tests {
     use soroban_sdk::{
         testutils::{Address as _, Ledger, LedgerInfo},
         Address, Bytes, Env, String, Vec,
@@ -26,7 +26,7 @@ mod streaming_flow_tests {
     fn setup_ledger(env: &Env) {
         env.ledger().set(LedgerInfo {
             timestamp: 1_700_000_000,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -71,11 +71,11 @@ mod streaming_flow_tests {
     }
 
     fn setup(env: &Env) -> (AnchorKitContractClient<'_>, Address, Address, SigningKey) {
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        let client = AnchorKitContractClient::new(env, &contract_id);
         let admin = Address::generate(env);
         let anchor = Address::generate(env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        let client = AnchorKitContractClient::new(env, &contract_id);
+        client.initialize(&100_u64, &None, &None);
         let sk = SigningKey::generate(&mut OsRng);
         register_attestor_with_sep10(env, &client, &anchor, &anchor, &sk);
         (client, admin, anchor, sk)
@@ -130,7 +130,10 @@ mod streaming_flow_tests {
 
         let log = client.get_audit_log(&0);
         assert_eq!(log.session_id, session_id);
-        assert_eq!(log.operation.operation_type, String::from_str(&env, "attest"));
+        assert_eq!(
+            log.operation.operation_type,
+            String::from_str(&env, "attest")
+        );
         assert_eq!(log.operation.status, String::from_str(&env, "success"));
         assert_eq!(log.actor, anchor);
     }
@@ -152,7 +155,15 @@ mod streaming_flow_tests {
         let ts = env.ledger().timestamp();
         let sig = sign_attestation(&env, &sk, &client.address, &anchor, &subject, ts, &p);
 
-        client.submit_attestation_with_session(&session_id, &anchor, &subject, &ts, &p, &sig, &None);
+        client.submit_attestation_with_session(
+            &session_id,
+            &anchor,
+            &subject,
+            &ts,
+            &p,
+            &sig,
+            &None,
+        );
 
         let result = client.try_submit_attestation_with_session(
             &session_id,
@@ -196,8 +207,8 @@ mod streaming_flow_tests {
             &quote_asset_str,
             &10000u64,
             &25u32,
-            &100_000000u64,
-            &10_000_000000u64,
+            &100_000_000u64,
+            &10_000_000_000u64,
             &valid_until,
         );
 

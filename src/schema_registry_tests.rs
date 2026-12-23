@@ -13,7 +13,7 @@ fn make_env() -> Env {
     env.mock_all_auths();
     env.ledger().set(LedgerInfo {
         timestamp: 1_700_000_000,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 100,
         network_id: Default::default(),
         base_reserve: 100,
@@ -27,15 +27,15 @@ fn make_env() -> Env {
 /// Deploy and initialize the contract, then register an attestor (issuer)
 /// with a deterministic SEP-10 signing key.
 fn setup(env: &Env) -> (AnchorKitContractClient<'_>, Address, Address, SigningKey) {
-    let contract_id = env.register_contract(None, AnchorKitContract);
+    let admin = Address::generate(env);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
     let client = AnchorKitContractClient::new(env, &contract_id);
 
-    let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    client.initialize(&100_u64, &None, &None);
 
     let secret_bytes: [u8; 32] = [
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
-        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+        26, 27, 28, 29, 30, 31, 32,
     ];
     let keypair = SigningKey::from_bytes(&secret_bytes);
     let issuer = Address::generate(env);
@@ -76,7 +76,15 @@ fn submit_with_schema(
     let subject = Address::generate(env);
     let timestamp = env.ledger().timestamp();
     let hash = payload_hash(env, nonce);
-    let signature = sign_attestation(env, keypair, &client.address, issuer, &subject, timestamp, &hash);
+    let signature = sign_attestation(
+        env,
+        keypair,
+        &client.address,
+        issuer,
+        &subject,
+        timestamp,
+        &hash,
+    );
 
     client.submit_attestation_with_schema(issuer, &subject, &timestamp, &hash, &signature, &schema)
 }
@@ -96,43 +104,54 @@ fn admin_can_register_read_and_remove_a_schema() {
         &String::from_str(&env, "https://example.com/schemas/kyc/1.0.0.json"),
     );
 
-    let stored = client.get_attestation_schema(&id).expect("schema should be registered");
+    let stored = client
+        .get_attestation_schema(&id)
+        .expect("schema should be registered");
     assert_eq!(stored.name, String::from_str(&env, "KYC Result"));
     assert_eq!(stored.version, String::from_str(&env, "1.0.0"));
-    assert_eq!(stored.uri, String::from_str(&env, "https://example.com/schemas/kyc/1.0.0.json"));
+    assert_eq!(
+        stored.uri,
+        String::from_str(&env, "https://example.com/schemas/kyc/1.0.0.json")
+    );
 
     client.remove_attestation_schema(&id);
     assert!(client.get_attestation_schema(&id).is_none());
 }
 
 #[test]
-#[should_panic(expected = "ValidationError")]
 fn schema_registration_rejects_invalid_metadata() {
     let env = make_env();
     let (client, _admin, _issuer, _keypair) = setup(&env);
 
     // An empty name is not valid metadata.
-    client.register_attestation_schema(
+    let result = client.try_register_attestation_schema(
         &schema_id(&env),
         &String::from_str(&env, ""),
         &String::from_str(&env, "1.0.0"),
         &String::from_str(&env, "https://example.com/schemas/kyc/1.0.0.json"),
     );
+    assert_eq!(
+        result.unwrap_err().unwrap(),
+        crate::errors::ErrorCode::ValidationError.into()
+    );
 }
 
 #[test]
-#[should_panic(expected = "ValidationError")]
 fn schema_registration_rejects_overlong_metadata() {
     let env = make_env();
     let (client, _admin, _issuer, _keypair) = setup(&env);
 
     // MAX_SCHEMA_NAME_LEN is 128; 129 characters must be rejected.
     let too_long = "a".repeat(129);
-    client.register_attestation_schema(
+    let result = client.try_register_attestation_schema(
         &schema_id(&env),
         &String::from_str(&env, &too_long),
         &String::from_str(&env, "1.0.0"),
         &String::from_str(&env, "https://example.com/schemas/kyc/1.0.0.json"),
+    );
+    assert_eq!(
+        result.unwrap_err().unwrap(),
+        crate::errors::ErrorCode::ValidationError.into()
     );
 }
 
@@ -159,7 +178,15 @@ fn legacy_submission_has_no_schema_id() {
     let subject = Address::generate(&env);
     let timestamp = env.ledger().timestamp();
     let hash = payload_hash(&env, 2);
-    let signature = sign_attestation(&env, &keypair, &client.address, &issuer, &subject, timestamp, &hash);
+    let signature = sign_attestation(
+        &env,
+        &keypair,
+        &client.address,
+        &issuer,
+        &subject,
+        timestamp,
+        &hash,
+    );
 
     let attestation_id =
         client.submit_attestation(&issuer, &subject, &timestamp, &hash, &signature);
@@ -171,17 +198,38 @@ fn legacy_submission_has_no_schema_id() {
 }
 
 #[test]
-#[should_panic(expected = "SchemaNotFound")]
 fn submission_with_unregistered_schema_is_rejected() {
     let env = make_env();
     let (client, _admin, issuer, keypair) = setup(&env);
 
     // Nothing has been registered under this ID.
-    submit_with_schema(&env, &client, &issuer, &keypair, 3, Some(schema_id(&env)));
+    let subject = Address::generate(&env);
+    let timestamp = env.ledger().timestamp();
+    let hash = payload_hash(&env, 3);
+    let signature = sign_attestation(
+        &env,
+        &keypair,
+        &client.address,
+        &issuer,
+        &subject,
+        timestamp,
+        &hash,
+    );
+    let result = client.try_submit_attestation_with_schema(
+        &issuer,
+        &subject,
+        &timestamp,
+        &hash,
+        &signature,
+        &Some(schema_id(&env)),
+    );
+    assert_eq!(
+        result.unwrap_err().unwrap(),
+        crate::errors::ErrorCode::SchemaNotFound.into()
+    );
 }
 
 #[test]
-#[should_panic(expected = "SchemaNotFound")]
 fn removed_schema_cannot_be_used_by_new_submissions() {
     let env = make_env();
     let (client, _admin, issuer, keypair) = setup(&env);
@@ -193,7 +241,30 @@ fn removed_schema_cannot_be_used_by_new_submissions() {
     client.remove_attestation_schema(&id);
 
     // A new submission referencing the removed schema must fail.
-    submit_with_schema(&env, &client, &issuer, &keypair, 5, Some(id));
+    let subject = Address::generate(&env);
+    let timestamp = env.ledger().timestamp();
+    let hash = payload_hash(&env, 5);
+    let signature = sign_attestation(
+        &env,
+        &keypair,
+        &client.address,
+        &issuer,
+        &subject,
+        timestamp,
+        &hash,
+    );
+    let result = client.try_submit_attestation_with_schema(
+        &issuer,
+        &subject,
+        &timestamp,
+        &hash,
+        &signature,
+        &Some(id),
+    );
+    assert_eq!(
+        result.unwrap_err().unwrap(),
+        crate::errors::ErrorCode::SchemaNotFound.into()
+    );
 }
 
 #[test]
@@ -207,8 +278,15 @@ fn batch_submission_stores_schema_id() {
     for nonce in 10u8..12 {
         let subject = Address::generate(&env);
         let hash = payload_hash(&env, nonce);
-        let signature =
-            sign_attestation(&env, &keypair, &client.address, &issuer, &subject, timestamp, &hash);
+        let signature = sign_attestation(
+            &env,
+            &keypair,
+            &client.address,
+            &issuer,
+            &subject,
+            timestamp,
+            &hash,
+        );
         inputs.push_back(AttestationInput {
             subject,
             timestamp,

@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use soroban_sdk::{
     testutils::{Address as _, Events, Ledger, LedgerInfo},
     Address, Env, String, Symbol, Vec,
@@ -24,7 +22,7 @@ fn make_env() -> Env {
 fn set_ledger(env: &Env, timestamp: u64) {
     env.ledger().set(LedgerInfo {
         timestamp,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 0,
         network_id: Default::default(),
         base_reserve: 0,
@@ -34,11 +32,11 @@ fn set_ledger(env: &Env, timestamp: u64) {
     });
 }
 
-fn setup(env: &Env) -> AnchorKitContractClient {
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(env, &contract_id);
+fn setup<'a>(env: &'a Env) -> AnchorKitContractClient<'a> {
     let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
     client
 }
 
@@ -49,7 +47,15 @@ fn register_anchor(env: &Env, client: &AnchorKitContractClient, anchor: &Address
     services.push_back(1u32);
     services.push_back(3u32);
     client.configure_services(anchor, &services);
-    client.set_anchor_metadata(anchor, &5000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None);
+    client.set_anchor_metadata(
+        anchor,
+        &5000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None,
+    );
 }
 
 fn submit(
@@ -100,11 +106,15 @@ fn cancelled_quote_is_rejected_by_receive_quote() {
     let receiver = Address::generate(&env);
 
     let quote_id = submit(&env, &client, &anchor, 25, VALID_UNTIL);
-    assert!(client.try_receive_quote(&receiver, &anchor, &quote_id).is_ok());
+    assert!(client
+        .try_receive_quote(&receiver, &anchor, &quote_id)
+        .is_ok());
 
     client.cancel_quote(&anchor, &quote_id);
 
-    assert!(client.try_receive_quote(&receiver, &anchor, &quote_id).is_err());
+    assert!(client
+        .try_receive_quote(&receiver, &anchor, &quote_id)
+        .is_err());
 }
 
 #[test]
@@ -116,10 +126,11 @@ fn cancel_quote_emits_event() {
     register_anchor(&env, &client, &anchor);
     let quote_id = submit(&env, &client, &anchor, 25, VALID_UNTIL);
 
-    let before = env.events().all().len();
     client.cancel_quote(&anchor, &quote_id);
 
-    assert!(env.events().all().len() > before);
+    // SDK 26 clears the event buffer at the start of every invocation, so read
+    // it right after the cancel: it must contain the cancellation event.
+    assert!(!env.events().all().events().is_empty());
 }
 
 #[test]
@@ -157,7 +168,10 @@ fn cancelled_quote_is_skipped_by_routing() {
     submit(&env, &client, &pricey, 50, VALID_UNTIL);
 
     // Sanity: without cancellation the cheaper anchor wins.
-    assert_eq!(client.route_transaction(&lowest_fee_options(&env)).anchor, cheap);
+    assert_eq!(
+        client.route_transaction(&lowest_fee_options(&env)).anchor,
+        cheap
+    );
 
     client.cancel_quote(&cheap, &cheap_id);
 
@@ -177,7 +191,9 @@ fn cancelling_only_quote_leaves_no_route() {
 
     client.cancel_quote(&anchor, &quote_id);
 
-    assert!(client.try_route_transaction(&lowest_fee_options(&env)).is_err());
+    assert!(client
+        .try_route_transaction(&lowest_fee_options(&env))
+        .is_err());
 }
 
 #[test]

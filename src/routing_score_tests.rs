@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use crate::contract::{AnchorKitContract, AnchorKitContractClient};
 use crate::sep10_test_util::register_attestor_with_sep10;
 use crate::types::{RoutingOptions, RoutingRequest};
@@ -19,7 +17,7 @@ fn make_env() -> Env {
 fn set_ledger(env: &Env, timestamp: u64) {
     env.ledger().set(LedgerInfo {
         timestamp,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 0,
         network_id: Default::default(),
         base_reserve: 0,
@@ -29,11 +27,11 @@ fn set_ledger(env: &Env, timestamp: u64) {
     });
 }
 
-fn setup(env: &Env) -> (AnchorKitContractClient, Address) {
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(env, &contract_id);
+fn setup<'a>(env: &'a Env) -> (AnchorKitContractClient<'a>, Address) {
     let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
     (client, admin)
 }
 
@@ -89,8 +87,24 @@ fn balanced_zero_fee_quote_beats_paid_quote() {
     let paid = Address::generate(&env);
     register_anchor(&env, &client, &free);
     register_anchor(&env, &client, &paid);
-    client.set_anchor_metadata(&free, &5000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<String>);
-    client.set_anchor_metadata(&paid, &5000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<String>);
+    client.set_anchor_metadata(
+        &free,
+        &5000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<String>,
+    );
+    client.set_anchor_metadata(
+        &paid,
+        &5000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<String>,
+    );
     submit_quote(&env, &client, &paid, 10);
     submit_quote(&env, &client, &free, 0);
 
@@ -110,8 +124,24 @@ fn balanced_instant_settlement_beats_timed_settlement() {
     let timed = Address::generate(&env);
     register_anchor(&env, &client, &instant);
     register_anchor(&env, &client, &timed);
-    client.set_anchor_metadata(&instant, &5000u32, &0u64, &7500u32, &9900u32, &1_000_000u64, &None::<String>);
-    client.set_anchor_metadata(&timed, &5000u32, &100u64, &7500u32, &9900u32, &1_000_000u64, &None::<String>);
+    client.set_anchor_metadata(
+        &instant,
+        &5000u32,
+        &0u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<String>,
+    );
+    client.set_anchor_metadata(
+        &timed,
+        &5000u32,
+        &100u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<String>,
+    );
     submit_quote(&env, &client, &timed, 25);
     submit_quote(&env, &client, &instant, 25);
 
@@ -131,8 +161,24 @@ fn weighted_never_selects_zero_weight_anchor() {
     let weighted = Address::generate(&env);
     register_anchor(&env, &client, &zero_weight);
     register_anchor(&env, &client, &weighted);
-    client.set_anchor_metadata(&zero_weight, &5000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<String>);
-    client.set_anchor_metadata(&weighted, &5000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<String>);
+    client.set_anchor_metadata(
+        &zero_weight,
+        &5000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<String>,
+    );
+    client.set_anchor_metadata(
+        &weighted,
+        &5000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<String>,
+    );
     submit_quote(&env, &client, &zero_weight, 25);
     submit_quote(&env, &client, &weighted, 25);
     client.update_health_status(&zero_weight, &0u64, &0u32, &0u32);

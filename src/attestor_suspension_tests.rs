@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 // Issue #1705 – admin suspension (#1570): suspend/unsuspend semantics and the
 // attestor actions that must be blocked while an attestor is suspended.
 
@@ -18,7 +16,7 @@ const NOW: u64 = 1_700_000_000;
 fn setup_ledger(env: &Env) {
     env.ledger().set(LedgerInfo {
         timestamp: NOW,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 100,
         network_id: Default::default(),
         base_reserve: 100,
@@ -30,8 +28,8 @@ fn setup_ledger(env: &Env) {
 
 fn signing_key() -> SigningKey {
     SigningKey::from_bytes(&[
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-        25, 26, 27, 28, 29, 30, 31, 32,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+        26, 27, 28, 29, 30, 31, 32,
     ])
 }
 
@@ -40,11 +38,10 @@ fn setup_registered_attestor(env: &Env) -> (AnchorKitContractClient<'_>, Address
     env.mock_all_auths();
     setup_ledger(env);
 
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(env, &contract_id);
-
     let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
 
     let attestor = Address::generate(env);
     let keypair = signing_key();
@@ -59,14 +56,14 @@ fn suspend_preserves_registration_and_emits_event() {
     let (client, attestor, _) = setup_registered_attestor(&env);
 
     assert!(!client.is_suspended_attestor(&attestor));
-    let before = env.events().all().events().len();
 
     client.suspend_attestor(&attestor);
+    let events = env.events().all();
 
     assert!(client.is_suspended_attestor(&attestor));
     // Suspension freezes the attestor but must not drop its registration.
     assert!(client.is_attestor(&attestor));
-    assert!(env.events().all().events().len() > before);
+    assert!(!events.events().is_empty());
 }
 
 #[test]
@@ -77,12 +74,12 @@ fn unsuspend_clears_flag_and_emits_event() {
     client.suspend_attestor(&attestor);
     assert!(client.is_suspended_attestor(&attestor));
 
-    let before = env.events().all().events().len();
     client.unsuspend_attestor(&attestor);
+    let events = env.events().all();
 
     assert!(!client.is_suspended_attestor(&attestor));
     assert!(client.is_attestor(&attestor));
-    assert!(env.events().all().events().len() > before);
+    assert!(!events.events().is_empty());
 }
 
 #[test]
@@ -118,10 +115,14 @@ fn suspended_attestor_cannot_submit() {
     let inputs: Vec<AttestationInput> = Vec::new(&env);
 
     // Control: an empty batch is accepted while the attestor is active.
-    assert!(client.try_submit_attestation_batch(&attestor, &inputs).is_ok());
+    assert!(client
+        .try_submit_attestation_batch(&attestor, &inputs)
+        .is_ok());
 
     client.suspend_attestor(&attestor);
-    assert!(client.try_submit_attestation_batch(&attestor, &inputs).is_err());
+    assert!(client
+        .try_submit_attestation_batch(&attestor, &inputs)
+        .is_err());
 }
 
 // KNOWN GAP: `submit_attestation` / `submit_attestation_with_schema` only check

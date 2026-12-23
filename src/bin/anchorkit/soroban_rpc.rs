@@ -1,4 +1,4 @@
-﻿/// Soroban RPC client for session and attestation reads exposed by the AnchorKit CLI.
+/// Soroban RPC client for session and attestation reads exposed by the AnchorKit CLI.
 use soroban_client::{
     account::{Account, AccountBehavior},
     address::{Address, AddressTrait},
@@ -20,6 +20,17 @@ const RPC_URL_VAR: &str = "SOROBAN_RPC_URL";
 const RPC_URL_ALT: &str = "ANCHORKIT_RPC_URL";
 
 const MAX_SESSION_LIST_LIMIT: u64 = 1_000;
+
+/// Client options for `url`.
+///
+/// Plain http is only enabled for http endpoints (local nodes, test stubs);
+/// https endpoints keep the secure default.
+fn rpc_options(url: &str) -> Options {
+    Options {
+        allow_http: url.starts_with("http://"),
+        ..Options::default()
+    }
+}
 
 /// Get RPC URL from environment or use testnet default
 pub fn get_rpc_url() -> String {
@@ -104,7 +115,7 @@ pub fn simulate_contract_call(function: &str, args: Vec<ScVal>) -> Result<ScVal,
     let function = function.to_string();
 
     run_rpc(async move {
-        let rpc = Server::new(&rpc_url, Options::default()).map_err(|e| e.to_string())?;
+        let rpc = Server::new(&rpc_url, rpc_options(&rpc_url)).map_err(|e| e.to_string())?;
         let network = rpc
             .get_network()
             .await
@@ -115,10 +126,7 @@ pub fn simulate_contract_call(function: &str, args: Vec<ScVal>) -> Result<ScVal,
             .ok_or_else(|| "RPC did not provide a network passphrase".to_string())?;
         let mut account = Account::new(&source, "0").map_err(|e| e.to_string())?;
         let contract = Contracts::new(&contract_id).map_err(|e| e.to_string())?;
-        let operation = contract.call(
-            &function,
-            if args.is_empty() { None } else { Some(args) },
-        );
+        let operation = contract.call(&function, if args.is_empty() { None } else { Some(args) });
         let mut builder = TransactionBuilder::new(&mut account, &passphrase, None);
         builder
             .fee(100u32)
@@ -148,9 +156,7 @@ fn scval_string(value: &str) -> Result<ScVal, String> {
 fn scval_map(entries: Vec<(&str, ScVal)>) -> Result<ScVal, String> {
     let entries = entries
         .into_iter()
-        .map(|(name, value)| {
-            scval_symbol(name).map(|key| ScMapEntry { key, val: value })
-        })
+        .map(|(name, value)| scval_symbol(name).map(|key| ScMapEntry { key, val: value }))
         .collect::<Result<Vec<_>, _>>()?;
     let entries =
         VecM::try_from(entries).map_err(|e| format!("Could not encode contract map: {e}"))?;
@@ -454,7 +460,7 @@ pub fn create_session_rpc(initiator_addr: Option<String>) -> Result<u64, String>
     eprintln!("ℹ  Using RPC endpoint: {rpc_url}");
 
     run_rpc(async move {
-        let rpc = Server::new(&rpc_url, Options::default()).map_err(|e| e.to_string())?;
+        let rpc = Server::new(&rpc_url, rpc_options(&rpc_url)).map_err(|e| e.to_string())?;
         let network = rpc.get_network().await.map_err(|e| e.to_string())?;
         let passphrase = env::var("SOROBAN_NETWORK_PASSPHRASE")
             .ok()
@@ -578,7 +584,7 @@ pub fn get_session_rpc(session_id: u64) -> Result<SessionData, String> {
     eprintln!("ℹ  Using RPC endpoint: {rpc_url}");
 
     run_rpc(async move {
-        let rpc = Server::new(&rpc_url, Options::default()).map_err(|e| e.to_string())?;
+        let rpc = Server::new(&rpc_url, rpc_options(&rpc_url)).map_err(|e| e.to_string())?;
         let key = contract_data_key(
             &contract_id,
             storage_key("Session", Some(session_id))?,
@@ -631,7 +637,7 @@ pub fn get_attestation_rpc(attestation_id: u64, rpc_url: &str) -> Result<Attesta
     eprintln!("ℹ  Using RPC endpoint: {rpc_url}");
 
     run_rpc(async move {
-        let rpc = Server::new(&rpc_url, Options::default()).map_err(|e| e.to_string())?;
+        let rpc = Server::new(&rpc_url, rpc_options(&rpc_url)).map_err(|e| e.to_string())?;
         let key = contract_data_key(
             &contract_id,
             storage_key("Attest", Some(attestation_id))?,
@@ -689,7 +695,7 @@ pub fn list_sessions_rpc(limit: u64) -> Result<Vec<SessionData>, String> {
     eprintln!("ℹ  Using RPC endpoint: {rpc_url}");
 
     run_rpc(async move {
-        let rpc = Server::new(&rpc_url, Options::default()).map_err(|e| e.to_string())?;
+        let rpc = Server::new(&rpc_url, rpc_options(&rpc_url)).map_err(|e| e.to_string())?;
 
         // ── Issue #1400 fix ─────────────────────────────────────────────────
         // Instance storage is NOT stored as separate ContractData ledger
@@ -950,7 +956,7 @@ pub fn get_health_rpc(attestor: Option<&str>, network: &str) -> Result<Vec<Healt
     let network = network.to_string();
 
     run_rpc(async move {
-        let rpc = Server::new(&rpc_url, Options::default()).map_err(|e| e.to_string())?;
+        let rpc = Server::new(&rpc_url, rpc_options(&rpc_url)).map_err(|e| e.to_string())?;
 
         // Make sure the RPC endpoint actually serves the requested network.
         if let Some(expected) = expected_passphrase {
@@ -988,9 +994,9 @@ pub fn get_health_rpc(attestor: Option<&str>, network: &str) -> Result<Vec<Healt
                         ScVal::Vec(Some(values)) => values
                             .iter()
                             .map(|v| {
-                                Address::from_sc_val(v)
-                                    .map(|a| a.to_string())
-                                    .map_err(|e| format!("Contract returned an invalid attestor: {e}"))
+                                Address::from_sc_val(v).map(|a| a.to_string()).map_err(|e| {
+                                    format!("Contract returned an invalid attestor: {e}")
+                                })
                             })
                             .collect::<Result<_, _>>()?,
                         ScVal::Vec(None) => Vec::new(),
@@ -1067,7 +1073,7 @@ mod tests {
             Address as SdkAddress, Env, IntoVal, TryFromVal, Val,
         };
 
-        const INITIATOR: &str = "GBRPYHIL2CI3C65PL7DH65O6PXARPG63G2GQRFDW6XQVFVVL6UUEZFX";
+        const INITIATOR: &str = "GADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOZPI";
 
         // Serialize a real `Session` contract type, exactly as the contract stores it.
         let env = Env::default();
@@ -1095,10 +1101,10 @@ mod tests {
     #[test]
     fn address_validation_accepts_stellar_strkeys_only() {
         assert!(is_valid_stellar_address(
-            "GBRPYHIL2CI3C65PL7DH65O6PXARPG63G2GQRFDW6XQVFVVL6UUEZFX"
+            "GADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOZPI"
         ));
         assert!(!is_valid_stellar_address(
-            "GBRPYHIL2CI3C65PL7DH65O6PXARPG63G2GQRFDW6XQVFVVL6UUEZF0"
+            "GADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOZP0"
         ));
         assert!(!is_valid_stellar_address("not-an-address"));
     }
@@ -1118,7 +1124,7 @@ mod tests {
 
     #[test]
     fn decodes_session_counter_from_instance_storage_fixture() {
-        use soroban_client::xdr::{ScContractInstance, ScMap, ScMapEntry, VecM};
+        use soroban_client::xdr::{ScContractInstance, ScMap, ScMapEntry};
 
         // Build a synthetic ScContractInstance with SESS_CNT = 5 in storage.
         let sess_cnt_key = storage_key("SESS_CNT", None).unwrap();
@@ -1132,7 +1138,7 @@ mod tests {
 
         let instance = ScVal::ContractInstance(ScContractInstance {
             storage: Some(storage_map),
-            executable: soroban_client::xdr::ContractExecutable::WasmRef(soroban_client::xdr::Hash(
+            executable: soroban_client::xdr::ContractExecutable::Wasm(soroban_client::xdr::Hash(
                 [0u8; 32],
             )),
         });
@@ -1161,7 +1167,10 @@ mod tests {
             _ => panic!("Expected ScVal::ContractInstance, got something else"),
         };
 
-        assert_eq!(count, 5, "SESS_CNT must decode to 5 from the instance entry fixture");
+        assert_eq!(
+            count, 5,
+            "SESS_CNT must decode to 5 from the instance entry fixture"
+        );
     }
 
     #[test]
@@ -1170,18 +1179,22 @@ mod tests {
 
         let instance = ScVal::ContractInstance(ScContractInstance {
             storage: None,
-            executable: soroban_client::xdr::ContractExecutable::WasmRef(soroban_client::xdr::Hash(
+            executable: soroban_client::xdr::ContractExecutable::Wasm(soroban_client::xdr::Hash(
                 [0u8; 32],
             )),
         });
 
         // A contract with no storage should produce a clear error, not a
         // silent empty list.
-        let has_storage = match instance {
-            ScVal::ContractInstance(ScContractInstance { storage: Some(_), .. }) => true,
-            _ => false,
-        };
-        assert!(!has_storage, "An instance with storage=None should report no storage");
+        let has_storage = matches!(
+            instance,
+            ScVal::ContractInstance(ScContractInstance {
+                storage: Some(_), ..
+            })
+        );
+        assert!(
+            !has_storage,
+            "An instance with storage=None should report no storage"
+        );
     }
 }
-

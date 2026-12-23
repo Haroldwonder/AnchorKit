@@ -1,11 +1,10 @@
-/// Transaction State Tracker Tests
-/// This test file demonstrates and validates the Transaction State Tracker implementation
-
+// Transaction State Tracker Tests
+// This test file demonstrates and validates the Transaction State Tracker implementation
 use crate::transaction_state_tracker::*;
 use soroban_sdk::Env;
 
 #[cfg(test)]
-mod transaction_state_tracker_tests {
+mod tests {
     use super::*;
     use crate::contract::AnchorKitContract;
     use soroban_sdk::testutils::Address;
@@ -13,12 +12,13 @@ mod transaction_state_tracker_tests {
 
     fn with_contract<F, R>(f: F) -> R
     where
-        F: FnOnce(soroban_sdk::Env) -> R,
+        F: FnOnce(soroban_sdk::Env, soroban_sdk::Address) -> R,
     {
         let env = soroban_sdk::Env::default();
         env.mock_all_auths();
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        env.as_contract(&contract_id, || f(env.clone()))
+        let admin = soroban_sdk::Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        env.as_contract(&contract_id, || f(env.clone(), admin))
     }
 
     #[test]
@@ -33,28 +33,28 @@ mod transaction_state_tracker_tests {
     fn test_transaction_state_from_string() {
         assert_eq!(
             TransactionState::from_str("pending"),
-            Some(TransactionState::Pending)
+            TransactionState::Pending
         );
         assert_eq!(
             TransactionState::from_str("in_progress"),
-            Some(TransactionState::InProgress)
+            TransactionState::InProgress
         );
         assert_eq!(
             TransactionState::from_str("completed"),
-            Some(TransactionState::Completed)
+            TransactionState::Completed
         );
         assert_eq!(
             TransactionState::from_str("failed"),
-            Some(TransactionState::Failed)
+            TransactionState::Failed
         );
         // Unrecognized strings map to Unknown, not Error or None
         assert_eq!(
             TransactionState::from_str("some_future_state"),
-            Some(TransactionState::Unknown)
+            TransactionState::Unknown
         );
         assert_eq!(
             TransactionState::from_str("unknown"),
-            Some(TransactionState::Unknown)
+            TransactionState::Unknown
         );
     }
 
@@ -186,27 +186,34 @@ mod transaction_state_tracker_tests {
 
     #[test]
     fn test_clear_cache_dev_mode() {
-        with_contract(|env| {
-        let admin = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
-        AnchorKitContract::initialize(env.clone(), admin.clone(), 100, None, None).unwrap();
-        let mut tracker = TransactionStateTracker::new();
-        let initiator = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
+        with_contract(|env, admin| {
+            AnchorKitContract::initialize(env.clone(), 100, None, None).unwrap();
+            let mut tracker = TransactionStateTracker::new();
+            let initiator =
+                <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
 
-        tracker.create_transaction(1, initiator.clone(), &env).ok();
-        tracker.create_transaction(2, initiator.clone(), &env).ok();
-        assert_eq!(tracker.cache_size(), 2);
+            tracker.create_transaction(1, initiator.clone(), &env).ok();
+            tracker.create_transaction(2, initiator.clone(), &env).ok();
+            assert_eq!(tracker.cache_size(), 2);
 
-        let clear_result = tracker.clear_cache(&admin, &env);
-        assert!(clear_result.is_ok());
-        assert_eq!(tracker.cache_size(), 0);
+            let clear_result = tracker.clear_cache(&admin, &env);
+            assert!(clear_result.is_ok());
+            assert_eq!(tracker.cache_size(), 0);
         });
     }
 
     #[test]
     fn test_clear_cache_without_initialized_admin_fails_closed() {
         let env = Env::default();
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        env.mock_all_auths();
         let admin = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        // Drop the constructor-written admin to reproduce an uninitialized contract.
+        env.as_contract(&contract_id, || {
+            env.storage()
+                .instance()
+                .remove(&crate::storage::key_admin(&env));
+        });
         let mut tracker = TransactionStateTracker::new();
 
         let result = env.as_contract(&contract_id, || tracker.clear_cache(&admin, &env));
@@ -241,16 +248,34 @@ mod transaction_state_tracker_tests {
         tracker.create_transaction(2, initiator.clone(), &env).ok();
         tracker.create_transaction(3, initiator.clone(), &env).ok();
 
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::Pending), 3);
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::InProgress), 0);
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::Pending),
+            3
+        );
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::InProgress),
+            0
+        );
 
         tracker.start_transaction(1, &env).ok();
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::Pending), 2);
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::InProgress), 1);
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::Pending),
+            2
+        );
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::InProgress),
+            1
+        );
 
         tracker.complete_transaction(1, &env).ok();
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::InProgress), 0);
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::Completed), 1);
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::InProgress),
+            0
+        );
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::Completed),
+            1
+        );
     }
 
     #[test]
@@ -264,23 +289,35 @@ mod transaction_state_tracker_tests {
         let err = String::from_str(&env, "err");
         tracker.fail_transaction(1, err, &env).ok();
 
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::Pending), 1);
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::Failed), 1);
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::Pending),
+            1
+        );
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::Failed),
+            1
+        );
     }
 
     #[test]
     fn test_get_transaction_count_by_state_after_clear() {
-        with_contract(|env| {
-        let initiator = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
-        let admin = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
-        AnchorKitContract::initialize(env.clone(), admin.clone(), 100, None, None).unwrap();
-        let mut tracker = TransactionStateTracker::new();
+        with_contract(|env, admin| {
+            let initiator =
+                <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
+            AnchorKitContract::initialize(env.clone(), 100, None, None).unwrap();
+            let mut tracker = TransactionStateTracker::new();
 
-        tracker.create_transaction(1, initiator.clone(), &env).ok();
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::Pending), 1);
+            tracker.create_transaction(1, initiator.clone(), &env).ok();
+            assert_eq!(
+                tracker.get_transaction_count_by_state(TransactionState::Pending),
+                1
+            );
 
-        tracker.clear_cache(&admin, &env).ok();
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::Pending), 0);
+            tracker.clear_cache(&admin, &env).ok();
+            assert_eq!(
+                tracker.get_transaction_count_by_state(TransactionState::Pending),
+                0
+            );
         });
     }
 }

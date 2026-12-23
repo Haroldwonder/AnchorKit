@@ -24,14 +24,22 @@ fn test_expired_quotes_filtered() {
         &anchor1,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &9900u64, &15u32, &100u64, &100000u64, &1_000_100u64,
+        &9900u64,
+        &15u32,
+        &100u64,
+        &100000u64,
+        &1_000_100u64,
     );
     // Second quote: valid for longer
     client.submit_quote(
         &anchor1,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &25u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &25u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     let q1 = client.get_quote(&anchor1, &1u64).unwrap();
@@ -58,22 +66,46 @@ fn test_expired_quotes_partial_expiry() {
     register_anchor(&env, &client, &anchor_expired);
     register_anchor(&env, &client, &anchor_valid);
 
-    client.set_anchor_metadata(&anchor_expired, &8000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
-    client.set_anchor_metadata(&anchor_valid, &8000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
+    client.set_anchor_metadata(
+        &anchor_expired,
+        &8000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
+    client.set_anchor_metadata(
+        &anchor_valid,
+        &8000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
 
     // anchor_expired: quote valid_until = 1_000_050 (expires before routing)
     client.submit_quote(
         &anchor_expired,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &10u32, &100u64, &100000u64, &1_000_050u64,
+        &10000u64,
+        &10u32,
+        &100u64,
+        &100000u64,
+        &1_000_050u64,
     );
     // anchor_valid: quote valid_until = 1_003_600 (still valid)
     client.submit_quote(
         &anchor_valid,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &30u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &30u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     // Advance time past anchor_expired's expiry — now exactly one valid quote remains
@@ -113,13 +145,21 @@ fn test_handle_unavailable_anchors() {
         &anchor1,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &25u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &25u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
     client.submit_quote(
         &anchor2,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10050u64, &30u32, &100u64, &100000u64, &1_003_600u64,
+        &10050u64,
+        &30u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     let q1 = client.get_quote(&anchor1, &1u64).unwrap();
@@ -141,19 +181,31 @@ fn test_auto_deactivation() {
 
     let anchor = Address::generate(&env);
     register_anchor(&env, &client, &anchor);
-    client.set_anchor_metadata(&anchor, &8000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
+    client.set_anchor_metadata(
+        &anchor,
+        &8000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
     client.submit_quote(
         &anchor,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &20u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &20u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     // Set threshold to 3 consecutive failures
     client.set_health_failure_threshold(&3u32);
 
     // Two failures — below threshold, anchor still active
-    client.update_health_status(&anchor, &100u64, &2u32, &9800u32);
+    client.update_health_status(&anchor, &100u64, &2u32, &98u32);
     let mut strategy = Vec::new(&env);
     strategy.push_back(Symbol::new(&env, "LowestFee"));
     let options = RoutingOptions {
@@ -169,7 +221,7 @@ fn test_auto_deactivation() {
     assert_eq!(best.anchor, anchor);
 
     // Third failure — threshold breached, anchor deactivated
-    client.update_health_status(&anchor, &100u64, &3u32, &9500u32);
+    client.update_health_status(&anchor, &100u64, &3u32, &95u32);
 
     // Health status recorded
     let health = client.get_health_status(&anchor).unwrap();
@@ -197,13 +249,21 @@ fn test_expired_quote_emits_quote_expired_event() {
         &anchor1,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &25u32, &100u64, &100000u64, &valid_until,
+        &10000u64,
+        &25u32,
+        &100u64,
+        &100000u64,
+        &valid_until,
     );
     client.submit_quote(
         &anchor2,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &30u32, &100u64, &100000u64, &valid_until,
+        &10000u64,
+        &30u32,
+        &100u64,
+        &100000u64,
+        &valid_until,
     );
 
     // Move time forward so quote expires
@@ -243,7 +303,11 @@ fn test_mixed_valid_and_expired_quotes() {
         &anchor1,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &50u32, &100u64, &100000u64, &expired_until,
+        &10000u64,
+        &50u32,
+        &100u64,
+        &100000u64,
+        &expired_until,
     );
 
     // anchor2 has a valid quote
@@ -252,7 +316,11 @@ fn test_mixed_valid_and_expired_quotes() {
         &anchor2,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &25u32, &100u64, &100000u64, &valid_until,
+        &10000u64,
+        &25u32,
+        &100u64,
+        &100000u64,
+        &valid_until,
     );
 
     // Move time forward
@@ -292,19 +360,28 @@ fn test_dry_run_does_not_emit_quote_expired_event() {
         &expired_anchor,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &10u32, &100u64, &100000u64, &valid_until,
+        &10000u64,
+        &10u32,
+        &100u64,
+        &100000u64,
+        &valid_until,
     );
     submit_standard_quote(&env, &client, &valid_anchor, 30);
 
     set_ledger(&env, 1_003_000);
 
     let options = make_lowest_fee_options(&env);
-    let events_before = env.events().all().len();
-    let dry_run_anchor = client.route_transaction_dry_run(&options).get(0).unwrap().anchor;
-    let events_after = env.events().all().len();
+    let dry_run_anchor = client
+        .route_transaction_dry_run(&options)
+        .get(0)
+        .unwrap()
+        .anchor;
+    // SDK 26 clears the event buffer at the start of every invocation, so read
+    // it right after the dry run: it must contain no QuoteExpiredEvent.
+    let events_after_dry_run = env.events().all().events().len();
 
     assert_eq!(dry_run_anchor, valid_anchor);
-    assert_eq!(events_before, events_after);
+    assert_eq!(events_after_dry_run, 0);
 }
 
 #[test]
@@ -347,9 +424,10 @@ fn test_anchor_without_quotes_service_not_routed() {
     submit_standard_quote(&env, &client, &no_quotes, 10);
     submit_standard_quote(&env, &client, &healthy, 40);
 
-    // Remove SERVICE_QUOTES (1) from the anchor's advertised services.
+    // Remove SERVICE_QUOTES (3) from the anchor's advertised services,
+    // leaving only deposits.
     let mut services = Vec::new(&env);
-    services.push_back(3u32);
+    services.push_back(1u32);
     client.configure_services(&no_quotes, &services);
 
     let options = make_lowest_fee_options(&env);

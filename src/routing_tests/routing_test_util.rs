@@ -6,9 +6,9 @@ use soroban_sdk::{
 };
 
 use crate::contract::{AnchorKitContract, AnchorKitContractClient};
-use crate::types::{AssetInfo, RoutingOptions, RoutingRequest, StellarToml};
-use crate::storage::StorageKey;
 use crate::sep10_test_util::register_attestor_with_sep10;
+use crate::storage::StorageKey;
+use crate::types::{AssetInfo, RoutingOptions, RoutingRequest, StellarToml};
 
 pub fn make_env() -> Env {
     let env = Env::default();
@@ -19,7 +19,7 @@ pub fn make_env() -> Env {
 pub fn set_ledger(env: &Env, timestamp: u64) {
     env.ledger().set(LedgerInfo {
         timestamp,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 0,
         network_id: Default::default(),
         base_reserve: 0,
@@ -29,11 +29,11 @@ pub fn set_ledger(env: &Env, timestamp: u64) {
     });
 }
 
-pub fn setup(env: &Env) -> (AnchorKitContractClient, Address) {
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(env, &contract_id);
+pub fn setup<'a>(env: &'a Env) -> (AnchorKitContractClient<'a>, Address) {
     let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
     (client, admin)
 }
 
@@ -44,7 +44,15 @@ pub fn register_anchor(env: &Env, client: &AnchorKitContractClient, anchor: &Add
     services.push_back(1u32);
     services.push_back(3u32);
     client.configure_services(anchor, &services);
-    client.set_anchor_metadata(anchor, &5000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None);
+    client.set_anchor_metadata(
+        anchor,
+        &5000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None,
+    );
 }
 
 pub fn make_request(env: &Env) -> RoutingRequest {
@@ -93,7 +101,12 @@ pub fn make_lowest_fee_options(env: &Env) -> RoutingOptions {
 }
 
 /// Cache a SEP-6 asset entry with the given fixed fee for an anchor.
-pub fn cache_asset_fixed_fee(env: &Env, client: &AnchorKitContractClient, anchor: &Address, fixed: u64) {
+pub fn cache_asset_fixed_fee(
+    env: &Env,
+    client: &AnchorKitContractClient,
+    anchor: &Address,
+    fixed: u64,
+) {
     let mut currencies = Vec::new(env);
     currencies.push_back(AssetInfo {
         code: String::from_str(env, "USD"),
@@ -124,7 +137,9 @@ pub fn cache_asset_fixed_fee(env: &Env, client: &AnchorKitContractClient, anchor
         claimable_balance_supported: false,
     };
     env.as_contract(&client.address, || {
-        env.storage().temporary().set(&StorageKey::TomlCache(anchor.clone()), &toml);
+        env.storage()
+            .temporary()
+            .set(&StorageKey::TomlCache(anchor.clone()), &toml);
     });
 }
 

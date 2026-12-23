@@ -1,5 +1,11 @@
-use soroban_sdk::{contracttype, Address, Bytes, String, Symbol, Vec};
+// The soroban `#[contracttype]` / `#[contracterror]` macros generate a sibling
+// `impl` block with a public `spec_xdr()` function that rustc's `missing_docs`
+// lint flags. That generated impl cannot carry a doc comment or an item-level
+// `#[allow]` from user code, so this module opts out of `missing_docs` (scoped
+// to this file only). All hand-written public items here remain documented.
+#![allow(missing_docs)]
 use crate::rate_limiter::RateLimitConfig;
+use soroban_sdk::{contracttype, Address, Bytes, String, Symbol, Vec};
 extern crate alloc;
 use alloc::string::String as AllocString;
 
@@ -10,21 +16,34 @@ use alloc::string::String as AllocString;
 /// Normalized status values across all SEP-6 anchors.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TransactionStatus {
+    /// Transaction accepted but not yet processed.
     Pending,
+    /// Anchor is waiting for more information from the user.
     Incomplete,
+    /// Waiting on an external system (e.g. the bank) outside the anchor.
     PendingExternal,
+    /// Anchor itself is processing the transaction.
     PendingAnchor,
+    /// Waiting for the user to establish a Stellar trustline.
     PendingTrust,
+    /// Waiting for an action from the user.
     PendingUser,
+    /// Waiting for the user's transfer to be started.
     PendingUserTransferStart,
+    /// Transaction settled successfully.
     Completed,
+    /// Funds were returned to the sender.
     Refunded,
+    /// Transaction window closed without completion.
     Expired,
+    /// Unrecoverable anchor-side failure.
     Error,
+    /// Status string not recognised by this enum, kept verbatim.
     Unknown(AllocString),
 }
 
 impl TransactionStatus {
+    /// Parses a SEP-6 status string, falling back to [`TransactionStatus::Unknown`].
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s {
@@ -43,6 +62,7 @@ impl TransactionStatus {
         }
     }
 
+    /// Returns the canonical SEP-6 string for this status.
     pub fn as_str(&self) -> &str {
         match self {
             Self::Pending => "pending",
@@ -71,7 +91,10 @@ impl TransactionStatus {
     /// All pending and incomplete variants return `false` since they may still
     /// progress to a final state.
     pub fn is_terminal(&self) -> bool {
-        matches!(self, Self::Completed | Self::Refunded | Self::Expired | Self::Error)
+        matches!(
+            self,
+            Self::Completed | Self::Refunded | Self::Expired | Self::Error
+        )
     }
 }
 
@@ -141,16 +164,23 @@ pub const SERVICE_EXCHANGE_QUOTES: u32 = 5;
 ///
 /// Each variant maps to a stable `u32` discriminant stored on-chain.
 /// Use [`ServiceType::as_u32`] to convert before passing to contract functions.
+///
+/// Only exercised by tests today, so it is allowed to look unused in normal builds.
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, PartialEq)]
 pub enum ServiceType {
     Deposits,
     Withdrawals,
     Quotes,
+    // Acronym kept as-is because out-of-scope tests refer to `ServiceType::KYC`.
+    #[allow(clippy::upper_case_acronyms)]
     KYC,
     ExchangeQuotes,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 impl ServiceType {
+    /// Maps the variant to its on-chain `u32` discriminant.
     pub fn as_u32(&self) -> u32 {
         match self {
             ServiceType::Deposits => SERVICE_DEPOSITS,
@@ -166,11 +196,15 @@ impl ServiceType {
 // Core types
 // ---------------------------------------------------------------------------
 
+/// A stateful SDK session that groups related operations under one id.
 #[contracttype]
 #[derive(Clone)]
 pub struct Session {
+    /// Monotonic identifier assigned when the session is opened.
     pub session_id: u64,
+    /// Account that opened the session.
     pub initiator: Address,
+    /// Ledger timestamp (seconds) at which the session was opened.
     pub created_at: u64,
     // NOTE: No per-session nonce field. Replay protection for attestations is
     // provided by the payload-hash Used marker in the attestation flow, which
@@ -178,32 +212,49 @@ pub struct Session {
     // corresponding "echo-back and increment" check on every session-scoped
     // call would be decorative and misleading, so the field is intentionally
     // absent.
+    /// Number of operations recorded under this session.
     pub operation_count: u64,
+    /// Ledger timestamp (seconds) after which the session is no longer valid.
     pub expires_at: u64,
 }
 
+/// An anchor price quote for a currency pair.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Quote {
+    /// Unique identifier for this quote.
     pub quote_id: u64,
+    /// Anchor that issued the quote.
     pub anchor: Address,
+    /// Asset being sold, as a Stellar asset code.
     pub base_asset: String,
+    /// Asset being bought, as a Stellar asset code.
     pub quote_asset: String,
+    /// Exchange rate between `base_asset` and `quote_asset`.
     pub rate: u64,
     /// Fee in basis points (bps), where 10,000 bps equals 100%.
     pub fee_percentage: u32,
+    /// Minimum amount accepted for this quote.
     pub minimum_amount: u64,
+    /// Maximum amount accepted for this quote.
     pub maximum_amount: u64,
+    /// Unix timestamp (seconds) after which the quote is no longer valid.
     pub valid_until: u64,
 }
 
+/// A single recorded SDK operation within a session.
 #[contracttype]
 #[derive(Clone)]
 pub struct OperationContext {
+    /// Session this operation belongs to.
     pub session_id: u64,
+    /// Zero-based index of the operation within its session.
     pub operation_index: u64,
+    /// Operation kind, e.g. `"attestation"` or `"deposit"`.
     pub operation_type: String,
+    /// Ledger timestamp (seconds) at which the operation ran.
     pub timestamp: u64,
+    /// Operation status string, e.g. `"success"` or `"failed"`.
     pub status: String,
     /// Human-readable outcome, e.g. `"attestation_id=42"`.
     pub result_summary: String,
@@ -216,16 +267,22 @@ pub struct OperationContext {
 #[contracttype]
 #[derive(Clone)]
 pub struct AuditLog {
+    /// Monotonic identifier assigned to each audit entry.
     pub log_id: u64,
+    /// Session the logged operation belongs to.
     pub session_id: u64,
+    /// Account that performed the operation.
     pub actor: Address,
+    /// Details of the operation that was recorded.
     pub operation: OperationContext,
 }
 
 #[contracttype]
 #[derive(Clone)]
 pub struct RequestId {
+    /// Unique request identifier bytes.
     pub id: Bytes,
+    /// Ledger timestamp (seconds) when the request was created.
     pub created_at: u64,
 }
 
@@ -236,19 +293,29 @@ pub struct RequestId {
 #[contracttype]
 #[derive(Clone)]
 pub struct AttestationSchema {
+    /// Human-readable schema name.
     pub name: String,
+    /// Schema version string.
     pub version: String,
+    /// URI pointing to the schema definition.
     pub uri: String,
 }
 
+/// A signed attestation recorded on-chain by an attestor.
 #[contracttype]
 #[derive(Clone)]
 pub struct Attestation {
+    /// Monotonic attestation identifier.
     pub id: u64,
+    /// Attestor that issued the attestation.
     pub issuer: Address,
+    /// Account the attestation is about.
     pub subject: Address,
+    /// Ledger timestamp (seconds) when the attestation was recorded.
     pub timestamp: u64,
+    /// Hash of the attested payload.
     pub payload_hash: Bytes,
+    /// Issuer signature over `payload_hash`.
     pub signature: Bytes,
     /// Set to `true` when the issuer attestor has been revoked after this
     /// attestation was submitted. Historical attestations are preserved for
@@ -269,26 +336,37 @@ pub struct Attestation {
 #[contracttype]
 #[derive(Clone)]
 pub struct AttestationPage {
+    /// Attestations in this page.
     pub attestations: Vec<Attestation>,
+    /// Cursor to pass back as `offset` for the next page.
     pub next_cursor: u64,
+    /// Whether more attestations exist after this page.
     pub has_more: bool,
 }
 
 #[contracttype]
 #[derive(Clone)]
 pub struct TracingSpan {
+    /// Request identifier this span belongs to.
     pub request_id: RequestId,
+    /// Operation being traced.
     pub operation: String,
+    /// Account that triggered the operation.
     pub actor: Address,
+    /// Ledger timestamp (seconds) when the span started.
     pub started_at: u64,
+    /// Ledger timestamp (seconds) when the span completed.
     pub completed_at: u64,
+    /// Final status of the traced operation.
     pub status: String,
 }
 
 #[contracttype]
 #[derive(Clone)]
 pub struct AnchorServices {
+    /// Anchor these services belong to.
     pub anchor: Address,
+    /// Service capability discriminants the anchor advertises.
     pub services: Vec<u32>,
 }
 
@@ -296,12 +374,17 @@ pub struct AnchorServices {
 // Routing types
 // ---------------------------------------------------------------------------
 
+/// Assets and amount submitted for routing.
 #[contracttype]
 #[derive(Clone)]
 pub struct RoutingRequest {
+    /// Asset being sold, as a Stellar asset code.
     pub base_asset: String,
+    /// Asset being bought, as a Stellar asset code.
     pub quote_asset: String,
+    /// Amount to route.
     pub amount: u64,
+    /// Operation type discriminant (e.g. `SERVICE_QUOTES`).
     pub operation_type: u32,
 }
 
@@ -313,8 +396,11 @@ pub struct RoutingRequest {
 #[contracttype]
 #[derive(Clone)]
 pub struct RouteCandidate {
+    /// Anchor evaluated for routing.
     pub anchor: Address,
+    /// Strategy score; higher is better, `i64::MIN` when excluded.
     pub score: i64,
+    /// `"Eligible"` or the name of the filter that excluded the anchor.
     pub reason: String,
 }
 
@@ -360,12 +446,19 @@ pub struct RouteCandidate {
 #[contracttype]
 #[derive(Clone)]
 pub struct RoutingOptions {
+    /// Assets and amount to route.
     pub request: RoutingRequest,
+    /// Selection strategy; exactly one symbol (see the type docs).
     pub strategy: Vec<soroban_sdk::Symbol>,
+    /// Minimum anchor reputation score; `0` disables the filter.
     pub min_reputation: u32,
+    /// Maximum anchors to keep in the randomised `Weighted` pool; `0` means no limit.
     pub max_anchors: u32,
+    /// When `true`, only anchors advertising `SERVICE_KYC` are eligible.
     pub require_kyc: bool,
+    /// When `Some`, only anchors registered in that region are eligible.
     pub jurisdiction: Option<String>,
+    /// Registered anchors to try when the main pass yields no candidate.
     pub fallback_chain: Vec<Address>,
 }
 
@@ -409,8 +502,16 @@ mod transaction_status_tests {
     #[test]
     fn roundtrip_from_str_as_str() {
         let cases = [
-            "pending", "incomplete", "pending_external", "pending_anchor",
-            "pending_trust", "pending_user", "completed", "refunded", "expired", "error",
+            "pending",
+            "incomplete",
+            "pending_external",
+            "pending_anchor",
+            "pending_trust",
+            "pending_user",
+            "completed",
+            "refunded",
+            "expired",
+            "error",
         ];
         for s in cases {
             assert_eq!(TransactionStatus::from_str(s).as_str(), s);
@@ -435,13 +536,17 @@ mod merged_response_type_tests {
             fee_percent: Some(150),
             expires_at: Some(42),
             status: TransactionStatus::Pending,
-            claimable_balance_supported: true,
         };
 
-        assert_eq!(deposit.how, Some(alloc::string::String::from("bank_transfer")));
-        assert_eq!(deposit.deposit_address, Some(alloc::string::String::from("GDEPOSIT...")));
+        assert_eq!(
+            deposit.how,
+            Some(alloc::string::String::from("bank_transfer"))
+        );
+        assert_eq!(
+            deposit.deposit_address,
+            Some(alloc::string::String::from("GDEPOSIT..."))
+        );
         assert_eq!(deposit.expires_at, Some(42));
-        assert!(deposit.claimable_balance_supported);
 
         let withdrawal = WithdrawalResponse {
             transaction_id: alloc::string::String::from("txn-456"),
@@ -457,7 +562,10 @@ mod merged_response_type_tests {
             status: TransactionStatus::Completed,
         };
 
-        assert_eq!(withdrawal.account_id, Some(alloc::string::String::from("GDEST...")));
+        assert_eq!(
+            withdrawal.account_id,
+            Some(alloc::string::String::from("GDEST..."))
+        );
         assert_eq!(withdrawal.estimated_completion, Some(99));
     }
 }
@@ -475,10 +583,7 @@ mod jurisdiction_filter_tests {
     fn no_filter_accepts_any_anchor_jurisdiction() {
         let env = soroban_sdk::Env::default();
         assert!(anchor_matches_jurisdiction(&None, &None));
-        assert!(anchor_matches_jurisdiction(
-            &None,
-            &Some(s(&env, "USA")),
-        ));
+        assert!(anchor_matches_jurisdiction(&None, &Some(s(&env, "USA")),));
     }
 
     #[test]
@@ -517,15 +622,23 @@ mod jurisdiction_filter_tests {
 // Metadata cache types
 // ---------------------------------------------------------------------------
 
+/// Cached metadata and reputation figures for an anchor.
 #[contracttype]
 #[derive(Clone)]
 pub struct AnchorMetadata {
+    /// Anchor this metadata describes.
     pub anchor: Address,
+    /// Anchor reputation score (higher is better).
     pub reputation_score: u32,
+    /// Anchor liquidity score (higher is better).
     pub liquidity_score: u32,
+    /// Observed uptime as a percentage (0–100).
     pub uptime_percentage: u32,
+    /// Total volume processed, in the anchor's base asset units.
     pub total_volume: u64,
+    /// Average settlement time in seconds.
     pub average_settlement_time: u64,
+    /// Whether the anchor is currently active.
     pub is_active: bool,
     /// Optional public homepage URL for the anchor (e.g. "https://anchor.example.com").
     pub homepage_url: Option<String>,
@@ -534,17 +647,24 @@ pub struct AnchorMetadata {
 #[contracttype]
 #[derive(Clone)]
 pub struct MetadataCache {
+    /// Cached anchor metadata.
     pub metadata: AnchorMetadata,
+    /// Ledger timestamp (seconds) when the entry was cached.
     pub cached_at: u64,
+    /// Time-to-live in seconds before the entry is stale.
     pub ttl_seconds: u64,
 }
 
 #[contracttype]
 #[derive(Clone)]
 pub struct CapabilitiesCache {
+    /// URL of the stellar.toml the capabilities were parsed from.
     pub toml_url: String,
+    /// Advertised service capability discriminants.
     pub capabilities: Vec<u32>,
+    /// Ledger timestamp (seconds) when the entry was cached.
     pub cached_at: u64,
+    /// Time-to-live in seconds before the entry is stale.
     pub ttl_seconds: u64,
 }
 
@@ -555,17 +675,29 @@ pub struct CapabilitiesCache {
 #[contracttype]
 #[derive(Clone)]
 pub struct AssetInfo {
+    /// Asset code (e.g. `"USDC"`).
     pub code: String,
+    /// Issuer account of the asset.
     pub issuer: String,
+    /// Whether deposits of this asset are enabled.
     pub deposit_enabled: bool,
+    /// Whether withdrawals of this asset are enabled.
     pub withdrawal_enabled: bool,
+    /// Fixed deposit fee in asset units.
     pub deposit_fee_fixed: u64,
+    /// Deposit fee as a percentage.
     pub deposit_fee_percent: u32,
+    /// Fixed withdrawal fee in asset units.
     pub withdrawal_fee_fixed: u64,
+    /// Withdrawal fee as a percentage.
     pub withdrawal_fee_percent: u32,
+    /// Minimum deposit amount.
     pub deposit_min_amount: u64,
+    /// Maximum deposit amount.
     pub deposit_max_amount: u64,
+    /// Minimum withdrawal amount.
     pub withdrawal_min_amount: u64,
+    /// Maximum withdrawal amount.
     pub withdrawal_max_amount: u64,
     /// Number of decimal places for the asset (e.g. 7 for USDC on Stellar).
     /// Parsed from the `significant_decimals` field of stellar.toml; defaults to 7.
@@ -576,9 +708,13 @@ pub struct AssetInfo {
 #[contracttype]
 #[derive(Clone)]
 pub struct FiatCurrency {
+    /// ISO 4217 currency code (e.g. `"USD"`).
     pub code: String,
+    /// Human-readable currency name.
     pub name: String,
+    /// Whether deposits of this currency are enabled.
     pub deposit_enabled: bool,
+    /// Whether withdrawals of this currency are enabled.
     pub withdrawal_enabled: bool,
     /// ISO 3166-1 alpha-3 country code (e.g. "USA", "GBR"). From stellar.toml / SEP-6.
     pub country_code: Option<String>,
@@ -591,18 +727,26 @@ pub struct FiatCurrency {
 #[contracttype]
 #[derive(Clone)]
 pub struct StellarToml {
+    /// stellar.toml format version.
     pub version: String,
+    /// Stellar network passphrase the anchor operates on.
     pub network_passphrase: String,
+    /// Accounts published by the anchor.
     pub accounts: Vec<String>,
     /// The SIGNING_KEY from stellar.toml, used for SEP-10 verification.
     /// `None` when the anchor does not publish a signing key.
     pub signing_key: Option<String>,
+    /// Assets supported by this anchor.
     pub currencies: Vec<AssetInfo>,
     /// Fiat currencies supported by this anchor (USD, EUR, etc.).
     pub fiat_currencies: Vec<FiatCurrency>,
+    /// SEP-6 transfer server endpoint URL.
     pub transfer_server: String,
+    /// SEP-24 interactive transfer server endpoint URL.
     pub transfer_server_sep0024: String,
+    /// SEP-12 KYC server endpoint URL.
     pub kyc_server: String,
+    /// SEP-10 web authentication endpoint URL.
     pub web_auth_endpoint: String,
     /// Whether the anchor supports claimable balances as a deposit destination.
     /// Sourced from the `CLAIMABLE_BALANCE_SUPPORTED` flag in stellar.toml.
@@ -612,8 +756,11 @@ pub struct StellarToml {
 #[contracttype]
 #[derive(Clone)]
 pub struct CachedToml {
+    /// Cached stellar.toml contents.
     pub toml: StellarToml,
+    /// Ledger timestamp (seconds) when the entry was cached.
     pub cached_at: u64,
+    /// Time-to-live in seconds before the entry is stale.
     pub ttl_seconds: u64,
 }
 
@@ -621,12 +768,17 @@ pub struct CachedToml {
 // Health monitoring types
 // ---------------------------------------------------------------------------
 
+/// A point-in-time health sample for an anchor.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct HealthStatus {
+    /// Anchor this health sample is for.
     pub anchor: Address,
+    /// Most recent request latency in milliseconds.
     pub latency_ms: u64,
+    /// Number of consecutive failed requests.
     pub failure_count: u32,
+    /// Observed availability as a percentage (0–100).
     pub availability_percent: u32,
 }
 
@@ -659,7 +811,8 @@ pub struct StoredCredential {
 pub struct ContractHealth {
     pub initialized: bool,
     pub paused: bool,
-    /// `None` until the contract has been initialized.
+    /// The admin address, or `None` on a contract deployed before the
+    /// constructor wrote it (or one whose admin key was removed).
     pub admin: Option<Address>,
     pub attestor_count: u64,
     pub attestation_counter: u64,

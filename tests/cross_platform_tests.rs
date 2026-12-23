@@ -185,7 +185,7 @@ fn test_no_hardcoded_separators() {
     // let wrong = "configs\\test.json"; // Windows-only
 
     // Verify our correct path works
-    assert!(correct.to_string_lossy().len() > 0);
+    assert!(!correct.to_string_lossy().is_empty());
 }
 
 #[test]

@@ -68,47 +68,7 @@ fn parse_decimal_to_stroops(s: &str) -> Option<u64> {
     }
     let frac_val: u64 = frac_str.parse().ok()?;
 
-    int_val
-        .checked_mul(STROOP_SCALE)?
-        .checked_add(frac_val)
-}
-
-/// Parse a decimal string into basis points (u32, 1 bps = 0.01%).
-///
-/// Supports up to 4 decimal places. Returns `None` on parse failure or overflow.
-fn parse_decimal_to_bps(s: &str) -> Option<u32> {
-    if s.is_empty() {
-        return None;
-    }
-
-    let (int_part, frac_part) = match s.find('.') {
-        Some(pos) => (&s[..pos], &s[pos + 1..]),
-        None => (s, ""),
-    };
-
-    if !int_part.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    if !frac_part.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    if frac_part.len() > 4 {
-        return None;
-    }
-
-    let int_val: u32 = if int_part.is_empty() {
-        0
-    } else {
-        int_part.parse().ok()?
-    };
-
-    let mut frac_str = String::from(frac_part);
-    while frac_str.len() < 4 {
-        frac_str.push('0');
-    }
-    let frac_val: u32 = frac_str.parse().ok()?;
-
-    int_val.checked_mul(10_000)?.checked_add(frac_val)
+    int_val.checked_mul(STROOP_SCALE)?.checked_add(frac_val)
 }
 
 /// Compute fee percentage in basis points from absolute fee and trade amounts
@@ -122,9 +82,7 @@ fn fee_to_bps(fee_stroops: u64, trade_amount_stroops: u64) -> u32 {
     }
     // fee_bps = (fee / trade_amount) * 10_000
     // Use u128 intermediary to avoid overflow before the divide.
-    let bps = (fee_stroops as u128)
-        .saturating_mul(10_000)
-        / (trade_amount_stroops as u128);
+    let bps = (fee_stroops as u128).saturating_mul(10_000) / (trade_amount_stroops as u128);
     bps.min(u32::MAX as u128) as u32
 }
 
@@ -155,6 +113,7 @@ pub struct RawSep38Asset {
 /// Raw fields from an anchor's `GET /info` response.
 #[derive(Clone, Debug)]
 pub struct RawSep38InfoResponse {
+    /// Assets the anchor can quote, as returned before validation.
     pub assets: Vec<RawSep38Asset>,
 }
 
@@ -179,8 +138,11 @@ pub struct RawSep38PricesResponse {
 /// A single fee-line-item within a SEP-38 price or quote response.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RawFeeDetail {
+    /// Name of the fee line item, e.g. `"platform fee"`.
     pub name: String,
+    /// Fee amount as a decimal string, in the asset named by the parent fee.
     pub amount: String,
+    /// Optional human-readable explanation of the fee.
     pub description: Option<String>,
 }
 
@@ -248,22 +210,29 @@ pub struct RawSep38QuoteResponse {
 /// Validated delivery method from a SEP-38 `/info` response.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sep38DeliveryMethod {
+    /// Machine-readable name (e.g. `"SEPA"`, `"ACH"`).
     pub name: String,
+    /// Human-readable description shown to end users.
     pub description: String,
 }
 
 /// Validated asset entry from a SEP-38 `/info` response.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sep38Asset {
+    /// SEP-38 asset identifier: `"stellar:<code>:<issuer>"` or `"iso4217:<code>"`.
     pub asset: String,
+    /// Delivery methods available when selling this asset.
     pub sell_delivery_methods: Vec<Sep38DeliveryMethod>,
+    /// Delivery methods available when buying this asset.
     pub buy_delivery_methods: Vec<Sep38DeliveryMethod>,
+    /// ISO 3166-1 alpha-2 country codes where this asset is available.
     pub country_codes: Vec<String>,
 }
 
 /// Normalized response from `GET /info`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sep38InfoResponse {
+    /// Validated assets the anchor can quote.
     pub assets: Vec<Sep38Asset>,
 }
 
@@ -281,22 +250,29 @@ pub struct Sep38Price {
 /// Normalized response from `GET /prices`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sep38PricesResponse {
+    /// Validated prices for each asset the anchor will buy.
     pub buy_assets: Vec<Sep38Price>,
 }
 
 /// Validated fee line item.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sep38FeeDetail {
+    /// Name of the fee line item.
     pub name: String,
+    /// Fee amount in stroops, in the asset named by the parent fee.
     pub amount_stroops: u64,
+    /// Optional human-readable explanation of the fee.
     pub description: Option<String>,
 }
 
 /// Validated fee breakdown.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sep38Fee {
+    /// Total fee in stroops.
     pub total_stroops: u64,
+    /// Asset code the fee is charged in.
     pub asset: String,
+    /// Individual fee line items.
     pub details: Vec<Sep38FeeDetail>,
 }
 
@@ -307,10 +283,15 @@ pub struct Sep38PriceResponse {
     pub total_price_stroops: u64,
     /// Mid-market price (excluding fees) in stroops.
     pub price_stroops: u64,
+    /// SEP-38 asset identifier for the asset being sold.
     pub sell_asset: String,
+    /// Amount sold in stroops.
     pub sell_amount_stroops: u64,
+    /// SEP-38 asset identifier for the asset being bought.
     pub buy_asset: String,
+    /// Amount bought in stroops.
     pub buy_amount_stroops: u64,
+    /// Optional fee breakdown.
     pub fee: Option<Sep38Fee>,
     /// Expiry Unix timestamp, if the anchor provided one.
     pub expires_at: Option<u64>,
@@ -327,10 +308,15 @@ pub struct Sep38QuoteResponse {
     pub total_price_stroops: u64,
     /// Mid-market price (excluding fees) in stroops.
     pub price_stroops: u64,
+    /// SEP-38 asset identifier for the asset being sold.
     pub sell_asset: String,
+    /// Amount sold in stroops.
     pub sell_amount_stroops: u64,
+    /// SEP-38 asset identifier for the asset being bought.
     pub buy_asset: String,
+    /// Amount bought in stroops.
     pub buy_amount_stroops: u64,
+    /// Optional fee breakdown.
     pub fee: Option<Sep38Fee>,
 }
 
@@ -728,10 +714,8 @@ pub fn sep38_quote_to_contract_quote(
         None => 0,
     };
 
-    let base_asset =
-        soroban_sdk::String::from_str(env, sep38_quote.sell_asset.as_str());
-    let quote_asset =
-        soroban_sdk::String::from_str(env, sep38_quote.buy_asset.as_str());
+    let base_asset = soroban_sdk::String::from_str(env, sep38_quote.sell_asset.as_str());
+    let quote_asset = soroban_sdk::String::from_str(env, sep38_quote.buy_asset.as_str());
 
     Ok(crate::types::Quote {
         quote_id: 0,
@@ -864,7 +848,9 @@ mod tests {
 
     #[test]
     fn get_info_empty_assets_fails() {
-        let raw = RawSep38InfoResponse { assets: alloc::vec![] };
+        let raw = RawSep38InfoResponse {
+            assets: alloc::vec![],
+        };
         let err = get_sep38_info(raw).unwrap_err();
         assert_eq!(err.code, ErrorCode::ValidationError);
     }
@@ -873,7 +859,9 @@ mod tests {
     fn get_info_empty_asset_id_fails() {
         let mut a = sample_asset("");
         a.asset = String::from("");
-        let raw = RawSep38InfoResponse { assets: alloc::vec![a] };
+        let raw = RawSep38InfoResponse {
+            assets: alloc::vec![a],
+        };
         let err = get_sep38_info(raw).unwrap_err();
         assert_eq!(err.code, ErrorCode::ValidationError);
     }
@@ -901,7 +889,9 @@ mod tests {
     fn get_prices_valid() {
         let raw = RawSep38PricesResponse {
             buy_assets: alloc::vec![RawSep38Price {
-                asset: String::from("stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"),
+                asset: String::from(
+                    "stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+                ),
                 price: String::from("1.0250000"),
                 decimals: 7,
             }],
@@ -914,7 +904,9 @@ mod tests {
 
     #[test]
     fn get_prices_empty_buy_assets_fails() {
-        let raw = RawSep38PricesResponse { buy_assets: alloc::vec![] };
+        let raw = RawSep38PricesResponse {
+            buy_assets: alloc::vec![],
+        };
         let err = get_sep38_prices(raw).unwrap_err();
         assert_eq!(err.code, ErrorCode::ValidationError);
     }
@@ -966,7 +958,9 @@ mod tests {
             price: String::from("1.0200000"),
             sell_asset: String::from("iso4217:USD"),
             sell_amount: String::from("100.0000000"),
-            buy_asset: String::from("stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"),
+            buy_asset: String::from(
+                "stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+            ),
             buy_amount: String::from("97.5609756"),
             fee: None,
             expires_at: Some(9999999),
@@ -1068,7 +1062,9 @@ mod tests {
             price: String::from("1.0200000"),
             sell_asset: String::from("iso4217:USD"),
             sell_amount: String::from("100.0000000"),
-            buy_asset: String::from("stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"),
+            buy_asset: String::from(
+                "stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+            ),
             buy_amount: String::from("97.5609756"),
             fee: None,
         }
@@ -1177,7 +1173,9 @@ mod tests {
             price_stroops: 10_200_000,
             sell_asset: String::from("iso4217:USD"),
             sell_amount_stroops: 1_000_000_000,
-            buy_asset: String::from("stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"),
+            buy_asset: String::from(
+                "stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+            ),
             buy_amount_stroops: 975_609_756,
             fee: None,
         };
@@ -1207,7 +1205,9 @@ mod tests {
             price_stroops: 10_200_000,
             sell_asset: String::from("iso4217:USD"),
             sell_amount_stroops: 1_000_000_000,
-            buy_asset: String::from("stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"),
+            buy_asset: String::from(
+                "stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+            ),
             buy_amount_stroops: 975_609_756,
             fee: Some(Sep38Fee {
                 total_stroops: 10_000_000, // 1 USD
@@ -1234,7 +1234,9 @@ mod tests {
             price_stroops: 0,
             sell_asset: String::from("iso4217:USD"),
             sell_amount_stroops: 1_000_000_000,
-            buy_asset: String::from("stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"),
+            buy_asset: String::from(
+                "stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+            ),
             buy_amount_stroops: 975_609_756,
             fee: None,
         };
@@ -1247,50 +1249,43 @@ mod tests {
 
     #[test]
     fn http_200_calls_response_fn() {
-        let result: Result<u32, Error> =
-            handle_sep38_http_status(200, || Ok(42));
+        let result: Result<u32, Error> = handle_sep38_http_status(200, || Ok(42));
         assert_eq!(result.unwrap(), 42);
     }
 
     #[test]
     fn http_404_returns_quote_not_found() {
-        let result: Result<u32, Error> =
-            handle_sep38_http_status(404, || Ok(0));
+        let result: Result<u32, Error> = handle_sep38_http_status(404, || Ok(0));
         assert_eq!(result.unwrap_err().code, ErrorCode::QuoteNotFound);
     }
 
     #[test]
     fn http_408_returns_transport_timeout() {
-        let result: Result<u32, Error> =
-            handle_sep38_http_status(408, || Ok(0));
+        let result: Result<u32, Error> = handle_sep38_http_status(408, || Ok(0));
         assert_eq!(result.unwrap_err().code, ErrorCode::TransportTimeout);
     }
 
     #[test]
     fn http_429_returns_rate_limit_exceeded() {
-        let result: Result<u32, Error> =
-            handle_sep38_http_status(429, || Ok(0));
+        let result: Result<u32, Error> = handle_sep38_http_status(429, || Ok(0));
         assert_eq!(result.unwrap_err().code, ErrorCode::RateLimitExceeded);
     }
 
     #[test]
     fn http_500_returns_server_error() {
-        let result: Result<u32, Error> =
-            handle_sep38_http_status(500, || Ok(0));
+        let result: Result<u32, Error> = handle_sep38_http_status(500, || Ok(0));
         assert_eq!(result.unwrap_err().code, ErrorCode::ServerError);
     }
 
     #[test]
     fn http_503_returns_server_error() {
-        let result: Result<u32, Error> =
-            handle_sep38_http_status(503, || Ok(0));
+        let result: Result<u32, Error> = handle_sep38_http_status(503, || Ok(0));
         assert_eq!(result.unwrap_err().code, ErrorCode::ServerError);
     }
 
     #[test]
     fn http_400_returns_validation_error() {
-        let result: Result<u32, Error> =
-            handle_sep38_http_status(400, || Ok(0));
+        let result: Result<u32, Error> = handle_sep38_http_status(400, || Ok(0));
         assert_eq!(result.unwrap_err().code, ErrorCode::ValidationError);
     }
 }

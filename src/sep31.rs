@@ -36,7 +36,7 @@ use crate::errors::{Error, ErrorCode};
 /// Stellar asset code: 1–12 alphanumeric characters.
 fn is_valid_asset_code(s: &str) -> bool {
     let len = s.len();
-    len >= 1 && len <= 12 && s.chars().all(|c| c.is_ascii_alphanumeric())
+    (1..=12).contains(&len) && s.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 /// Stellar StrKey version byte for account IDs (the 'G' prefix).
@@ -136,46 +136,52 @@ impl Sep31TransactionStatus {
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s {
-            "pending_sender"                    => Self::PendingSender,
-            "pending_stellar"                   => Self::PendingStellar,
-            "pending_customer_info_update"      => Self::PendingCustomerInfoUpdate,
-            "pending_transaction_info_update"   => Self::PendingTransactionInfoUpdate,
-            "pending_receiver"                  => Self::PendingReceiver,
-            "pending_external"                  => Self::PendingExternal,
-            "completed"                         => Self::Completed,
-            "refunded"                          => Self::Refunded,
-            "expired"                           => Self::Expired,
-            "error"                             => Self::Error,
-            other                               => Self::Unknown(String::from(other)),
+            "pending_sender" => Self::PendingSender,
+            "pending_stellar" => Self::PendingStellar,
+            "pending_customer_info_update" => Self::PendingCustomerInfoUpdate,
+            "pending_transaction_info_update" => Self::PendingTransactionInfoUpdate,
+            "pending_receiver" => Self::PendingReceiver,
+            "pending_external" => Self::PendingExternal,
+            "completed" => Self::Completed,
+            "refunded" => Self::Refunded,
+            "expired" => Self::Expired,
+            "error" => Self::Error,
+            other => Self::Unknown(String::from(other)),
         }
     }
 
     /// Return the canonical string representation of this status.
     pub fn as_str(&self) -> &str {
         match self {
-            Self::PendingSender                 => "pending_sender",
-            Self::PendingStellar                => "pending_stellar",
-            Self::PendingCustomerInfoUpdate     => "pending_customer_info_update",
-            Self::PendingTransactionInfoUpdate  => "pending_transaction_info_update",
-            Self::PendingReceiver               => "pending_receiver",
-            Self::PendingExternal               => "pending_external",
-            Self::Completed                     => "completed",
-            Self::Refunded                      => "refunded",
-            Self::Expired                       => "expired",
-            Self::Error                         => "error",
-            Self::Unknown(s)                    => s.as_str(),
+            Self::PendingSender => "pending_sender",
+            Self::PendingStellar => "pending_stellar",
+            Self::PendingCustomerInfoUpdate => "pending_customer_info_update",
+            Self::PendingTransactionInfoUpdate => "pending_transaction_info_update",
+            Self::PendingReceiver => "pending_receiver",
+            Self::PendingExternal => "pending_external",
+            Self::Completed => "completed",
+            Self::Refunded => "refunded",
+            Self::Expired => "expired",
+            Self::Error => "error",
+            Self::Unknown(s) => s.as_str(),
         }
     }
 
     /// `true` when no further status transitions are expected.
     pub fn is_terminal(&self) -> bool {
-        matches!(self, Self::Completed | Self::Refunded | Self::Expired | Self::Error)
+        matches!(
+            self,
+            Self::Completed | Self::Refunded | Self::Expired | Self::Error
+        )
     }
 
     /// `true` when the sender or receiver must supply additional information
     /// before the transaction can proceed.
     pub fn requires_action(&self) -> bool {
-        matches!(self, Self::PendingCustomerInfoUpdate | Self::PendingTransactionInfoUpdate)
+        matches!(
+            self,
+            Self::PendingCustomerInfoUpdate | Self::PendingTransactionInfoUpdate
+        )
     }
 }
 
@@ -247,6 +253,7 @@ pub struct RawSep31TransactionStatusResponse {
 }
 
 /// Request body for `PUT /transactions/:id` (update transaction fields).
+#[derive(Clone, Debug)]
 pub struct RawSep31UpdateRequest {
     /// Transaction ID to update.
     pub transaction_id: String,
@@ -255,6 +262,7 @@ pub struct RawSep31UpdateRequest {
 }
 
 /// Request body for `PUT /transactions/:id/callback`.
+#[derive(Clone, Debug)]
 pub struct RawSep31CallbackRequest {
     /// Transaction ID to register the callback for.
     pub transaction_id: String,
@@ -349,28 +357,41 @@ pub struct Sep31TransactionStatusResponse {
 /// A single normalized field descriptor from `GET /info`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sep31Field {
+    /// SEP-31 field identifier, e.g. `transaction.sender_id`.
     pub name: String,
+    /// Human-readable description shown to the sending anchor.
     pub description: String,
+    /// Whether the field may be omitted.
     pub optional: bool,
+    /// Allowed values when the anchor restricts the field to a fixed set.
     pub choices: Vec<String>,
 }
 
 /// A single normalized asset entry from `GET /info`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sep31Asset {
+    /// Asset code this entry describes, e.g. `USDC`.
     pub asset_code: String,
+    /// SEP-12 customer types the anchor expects for the sender.
     pub sep12_sender_types: Vec<String>,
+    /// SEP-12 customer types the anchor expects for the receiver.
     pub sep12_receiver_types: Vec<String>,
+    /// Minimum transfer amount in stroops, if the anchor sets one.
     pub min_amount: Option<u64>,
+    /// Maximum transfer amount in stroops, if the anchor sets one.
     pub max_amount: Option<u64>,
+    /// Flat fee in stroops, if the anchor charges one.
     pub fee_fixed: Option<u64>,
+    /// Percentage fee in basis points (1 = 0.01%), if the anchor charges one.
     pub fee_percent: Option<u32>,
+    /// Fields the anchor expects on a SEP-31 transaction for this asset.
     pub fields: Vec<Sep31Field>,
 }
 
 /// Normalized `GET /info` response.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sep31InfoResponse {
+    /// Assets the anchor accepts, each with its limits, fees and required fields.
     pub assets: Vec<Sep31Asset>,
 }
 
@@ -589,12 +610,12 @@ pub fn get_sep31_transaction(
     raw: RawSep31TransactionStatusResponse,
 ) -> Result<Sep31TransactionStatusResponse, Error> {
     match http_status {
-        404       => Err(Error::from_code(ErrorCode::TransactionNotFound)),
-        408       => Err(Error::from_code(ErrorCode::TransportTimeout)),
-        429       => Err(Error::rate_limit_exceeded()),
+        404 => Err(Error::from_code(ErrorCode::TransactionNotFound)),
+        408 => Err(Error::from_code(ErrorCode::TransportTimeout)),
+        429 => Err(Error::rate_limit_exceeded()),
         500..=599 => Err(Error::from_code(ErrorCode::ServerError)),
         200..=299 => normalize_sep31_transaction_status(raw),
-        _         => Err(Error::with_context(
+        _ => Err(Error::with_context(
             ErrorCode::ValidationError,
             "HTTP request failed",
             &alloc::format!("HTTP {}", http_status),
@@ -639,9 +660,7 @@ pub fn update_sep31_transaction(
 ///
 /// # SEP-31 reference
 /// <https://stellar.org/protocol/sep-31#post-callback>
-pub fn set_sep31_callback(
-    req: RawSep31CallbackRequest,
-) -> Result<RawSep31CallbackRequest, Error> {
+pub fn set_sep31_callback(req: RawSep31CallbackRequest) -> Result<RawSep31CallbackRequest, Error> {
     if req.transaction_id.is_empty() {
         return Err(Error::invalid_transaction_intent());
     }
@@ -679,13 +698,13 @@ pub fn handle_sep31_http_status<T>(
     response_fn: impl FnOnce() -> Result<T, Error>,
 ) -> Result<T, Error> {
     match http_status {
-        403       => Err(Error::from_code(ErrorCode::ComplianceNotMet)),
-        404       => Err(Error::from_code(ErrorCode::TransactionNotFound)),
-        408       => Err(Error::from_code(ErrorCode::TransportTimeout)),
-        429       => Err(Error::rate_limit_exceeded()),
+        403 => Err(Error::from_code(ErrorCode::ComplianceNotMet)),
+        404 => Err(Error::from_code(ErrorCode::TransactionNotFound)),
+        408 => Err(Error::from_code(ErrorCode::TransportTimeout)),
+        429 => Err(Error::rate_limit_exceeded()),
         500..=599 => Err(Error::from_code(ErrorCode::ServerError)),
         200..=299 => response_fn(),
-        _         => Err(Error::with_context(
+        _ => Err(Error::with_context(
             ErrorCode::ValidationError,
             "HTTP request failed",
             &alloc::format!("HTTP {}", http_status),
@@ -698,6 +717,7 @@ pub fn handle_sep31_http_status<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::string::ToString;
 
     // ── Fixtures ─────────────────────────────────────────────────────────────
 
@@ -748,16 +768,22 @@ mod tests {
     #[test]
     fn all_known_statuses_round_trip() {
         let cases = [
-            ("pending_sender",                   Sep31TransactionStatus::PendingSender),
-            ("pending_stellar",                  Sep31TransactionStatus::PendingStellar),
-            ("pending_customer_info_update",     Sep31TransactionStatus::PendingCustomerInfoUpdate),
-            ("pending_transaction_info_update",  Sep31TransactionStatus::PendingTransactionInfoUpdate),
-            ("pending_receiver",                 Sep31TransactionStatus::PendingReceiver),
-            ("pending_external",                 Sep31TransactionStatus::PendingExternal),
-            ("completed",                        Sep31TransactionStatus::Completed),
-            ("refunded",                         Sep31TransactionStatus::Refunded),
-            ("expired",                          Sep31TransactionStatus::Expired),
-            ("error",                            Sep31TransactionStatus::Error),
+            ("pending_sender", Sep31TransactionStatus::PendingSender),
+            ("pending_stellar", Sep31TransactionStatus::PendingStellar),
+            (
+                "pending_customer_info_update",
+                Sep31TransactionStatus::PendingCustomerInfoUpdate,
+            ),
+            (
+                "pending_transaction_info_update",
+                Sep31TransactionStatus::PendingTransactionInfoUpdate,
+            ),
+            ("pending_receiver", Sep31TransactionStatus::PendingReceiver),
+            ("pending_external", Sep31TransactionStatus::PendingExternal),
+            ("completed", Sep31TransactionStatus::Completed),
+            ("refunded", Sep31TransactionStatus::Refunded),
+            ("expired", Sep31TransactionStatus::Expired),
+            ("error", Sep31TransactionStatus::Error),
         ];
         for (s, expected) in cases {
             let got = Sep31TransactionStatus::from_str(s);
@@ -769,7 +795,10 @@ mod tests {
     #[test]
     fn unknown_status_preserved() {
         let got = Sep31TransactionStatus::from_str("future_status");
-        assert_eq!(got, Sep31TransactionStatus::Unknown("future_status".to_string()));
+        assert_eq!(
+            got,
+            Sep31TransactionStatus::Unknown("future_status".to_string())
+        );
         assert_eq!(got.as_str(), "future_status");
     }
 
@@ -1136,7 +1165,9 @@ mod tests {
 
     #[test]
     fn get_info_empty_asset_list_is_ok() {
-        let raw = RawSep31InfoResponse { assets: alloc::vec![] };
+        let raw = RawSep31InfoResponse {
+            assets: alloc::vec![],
+        };
         assert!(get_sep31_info(raw).unwrap().assets.is_empty());
     }
 }

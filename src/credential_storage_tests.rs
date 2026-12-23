@@ -1,12 +1,9 @@
-#![cfg(test)]
-
 // Tests for the attestor credential storage functions on `AnchorKitContract`
 // (`set_credential_policy`, `store_encrypted_credential`, `rotate_credential`).
 //
-// The admin key is seeded directly into instance storage (the same approach as
-// `attestation_validation_tests.rs`), because the contract has no constructor that
-// writes it. Every credential write goes through `require_admin`, which returns
-// `NotInitialized` while the admin key is absent.
+// The constructor writes the admin key at deploy time. Every credential write
+// goes through `require_admin`, which returns `NotInitialized` while the admin
+// key is absent, so the "before init" cases remove it after deploying.
 
 use crate::contract::{AnchorKitContract, AnchorKitContractClient};
 use crate::storage::{key_admin, StorageKey};
@@ -24,7 +21,7 @@ const MIN_PERSISTENT_ENTRY_TTL: u32 = 4096;
 fn set_ledger(env: &Env, timestamp: u64, sequence_number: u32) {
     env.ledger().set(LedgerInfo {
         timestamp,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number,
         network_id: Default::default(),
         base_reserve: 100,
@@ -34,27 +31,33 @@ fn set_ledger(env: &Env, timestamp: u64, sequence_number: u32) {
     });
 }
 
-/// Deploy the contract without seeding an admin, i.e. before initialization.
+/// Deploy the contract and drop the admin key, reproducing a contract whose
+/// initialization never completed.
 fn deploy_uninitialized(env: &Env) -> (Address, AnchorKitContractClient<'_>) {
     env.mock_all_auths();
     set_ledger(env, NOW, START_SEQUENCE);
-    let contract_id = env.register_contract(None, AnchorKitContract);
+    let admin = Address::generate(env);
+    let contract_id = env.register(AnchorKitContract, (admin,));
+    env.as_contract(&contract_id, || {
+        env.storage().instance().remove(&key_admin(env));
+    });
     let client = AnchorKitContractClient::new(env, &contract_id);
     (contract_id, client)
 }
 
-/// Deploy the contract and seed the admin key, so credential writes are authorized.
+/// Deploy the contract; the constructor already stored the admin, so
+/// credential writes are authorized.
 fn deploy_initialized(env: &Env) -> (Address, AnchorKitContractClient<'_>, Address) {
-    let (contract_id, client) = deploy_uninitialized(env);
+    env.mock_all_auths();
+    set_ledger(env, NOW, START_SEQUENCE);
     let admin = Address::generate(env);
-    env.as_contract(&contract_id, || {
-        env.storage().instance().set(&key_admin(env), &admin);
-    });
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
     (contract_id, client, admin)
 }
 
 #[test]
-#[should_panic(expected = "NotInitialized")]
+#[should_panic(expected = "Error(Contract, #26)")]
 fn credential_functions_fail_with_not_initialized_before_init() {
     let env = Env::default();
     let (_contract_id, client) = deploy_uninitialized(&env);
@@ -64,7 +67,7 @@ fn credential_functions_fail_with_not_initialized_before_init() {
 }
 
 #[test]
-#[should_panic(expected = "NotInitialized")]
+#[should_panic(expected = "Error(Contract, #26)")]
 fn store_encrypted_credential_fails_with_not_initialized_before_init() {
     let env = Env::default();
     let (_contract_id, client) = deploy_uninitialized(&env);
@@ -79,7 +82,7 @@ fn store_encrypted_credential_fails_with_not_initialized_before_init() {
 }
 
 #[test]
-#[should_panic(expected = "NotInitialized")]
+#[should_panic(expected = "Error(Contract, #26)")]
 fn rotate_credential_fails_with_not_initialized_before_init() {
     let env = Env::default();
     let (_contract_id, client) = deploy_uninitialized(&env);

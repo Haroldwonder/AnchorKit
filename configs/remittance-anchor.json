@@ -3,14 +3,14 @@
     "name": "remittance-anchor",
     "version": "1.0.0",
     "description": "AnchorKit instance for remittance operations with beneficiary verification",
-    "network": "stellar-public",
-    "admin_address": "GBAA5XKQC3KVDPD5OS3CHJJ24SB3BX7GI7XBXKNNCKQVPQVX6S3VT5O"
+    "network": "stellar-mainnet",
+    "admin_address": "GAQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCB5Q"
   },
   "attestors": {
     "registry": [
       {
         "name": "identity-verifier",
-        "address": "GBAA5XKQC3KVDPD5OS3CHJJ24SB3BX7GI7XBXKNNCKQVPQVX6S3VT5O",
+        "address": "GAQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCB5Q",
         "description": "Biometric and document verification for remittance recipients",
         "endpoint": "https://identity-service.example.com/verify",
         "role": "kyc-issuer",
@@ -18,7 +18,7 @@
       },
       {
         "name": "correspondent-bank",
-        "address": "GBXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+        "address": "GAKRKFIVCUKRKFIVCUKRKFIVCUKRKFIVCUKRKFIVCUKRKFIVCUKRL26G",
         "description": "Correspondent bank for settlement in recipient country",
         "endpoint": "https://bank-api.example.com/settlement",
         "role": "transfer-verifier",
@@ -26,7 +26,7 @@
       },
       {
         "name": "corridor-operator",
-        "address": "GBYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY",
+        "address": "GALBMFQWCYLBMFQWCYLBMFQWCYLBMFQWCYLBMFQWCYLBMFQWCYLBMKWB",
         "description": "Remittance corridor operator managing local partnerships",
         "endpoint": "https://corridor-ops.example.com/route",
         "role": "attestor",
@@ -34,7 +34,7 @@
       },
       {
         "name": "aml-screening",
-        "address": "GBZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+        "address": "GALROFYXC4LROFYXC4LROFYXC4LROFYXC4LROFYXC4LROFYXC4LRPFOD",
         "description": "Sanctions screening and AML/CFT compliance checks",
         "endpoint": "https://aml-service.example.com/screen",
         "role": "compliance-approver",

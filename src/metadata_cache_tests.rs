@@ -1,27 +1,24 @@
-#![cfg(test)]
-
 use crate::contract::{AnchorKitContract, AnchorKitContractClient};
 use crate::types::AnchorMetadata;
-use soroban_sdk::{testutils::{Address as _, Ledger}, Address, Env};
+use soroban_sdk::{
+    testutils::{Address as _, Ledger},
+    Address, Env,
+};
 
 /// Helper to create a test environment with initialized contract
 fn setup_test_env() -> (Env, AnchorKitContractClient<'static>, Address, Address) {
     let env = Env::default();
     env.mock_all_auths();
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(&env, &contract_id);
     let admin = Address::generate(&env);
     let anchor = Address::generate(&env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(&env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
     (env, client, admin, anchor)
 }
 
 /// Helper to create metadata with specific values
-fn create_metadata(
-    anchor: &Address,
-    reputation: u32,
-    uptime: u32,
-) -> AnchorMetadata {
+fn create_metadata(anchor: &Address, reputation: u32, uptime: u32) -> AnchorMetadata {
     AnchorMetadata {
         anchor: anchor.clone(),
         reputation_score: reputation,

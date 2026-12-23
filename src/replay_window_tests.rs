@@ -1,8 +1,8 @@
+use ed25519_dalek::SigningKey;
 use soroban_sdk::{
     testutils::{Address as _, Ledger, LedgerInfo},
     Address, Bytes, Env,
 };
-use ed25519_dalek::SigningKey;
 
 use crate::contract::{AnchorKitContract, AnchorKitContractClient};
 use crate::errors::ErrorCode;
@@ -18,7 +18,7 @@ fn setup(replay_window_seconds: u64) -> (Env, Address, SigningKey, Address, Addr
     env.mock_all_auths();
     env.ledger().set(LedgerInfo {
         timestamp: NOW,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 100,
         network_id: Default::default(),
         base_reserve: 100,
@@ -27,17 +27,17 @@ fn setup(replay_window_seconds: u64) -> (Env, Address, SigningKey, Address, Addr
         max_entry_ttl: 6_312_000,
     });
 
-    let contract_id = env.register_contract(None, AnchorKitContract);
+    let admin = Address::generate(&env);
+    let contract_id = env.register(AnchorKitContract, (admin,));
     let client = AnchorKitContractClient::new(&env, &contract_id);
 
-    let admin = Address::generate(&env);
     let issuer = Address::generate(&env);
     let subject = Address::generate(&env);
-    client.initialize(&admin, &100_u64, &Some(replay_window_seconds), &None);
+    client.initialize(&100_u64, &Some(replay_window_seconds), &None);
 
     let secret_bytes: [u8; 32] = [
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
-        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+        26, 27, 28, 29, 30, 31, 32,
     ];
     let keypair = SigningKey::from_bytes(&secret_bytes);
     register_attestor_with_sep10(&env, &client, &issuer, &issuer, &keypair);
@@ -81,8 +81,11 @@ fn custom_window_rejects_timestamp_outside_custom_range() {
     let sig = sign_attestation(&env, &keypair, &contract_id, &issuer, &subject, ts, &hash);
 
     assert_eq!(
-        client.try_submit_attestation(&issuer, &subject, &ts, &hash, &sig).unwrap_err().unwrap(),
-        ErrorCode::InvalidTimestamp,
+        client
+            .try_submit_attestation(&issuer, &subject, &ts, &hash, &sig)
+            .unwrap_err()
+            .unwrap(),
+        ErrorCode::InvalidTimestamp.into(),
     );
 }
 
@@ -98,8 +101,11 @@ fn rejects_future_timestamp_within_window() {
     let sig = sign_attestation(&env, &keypair, &contract_id, &issuer, &subject, ts, &hash);
 
     assert_eq!(
-        client.try_submit_attestation(&issuer, &subject, &ts, &hash, &sig).unwrap_err().unwrap(),
-        ErrorCode::InvalidTimestamp,
+        client
+            .try_submit_attestation(&issuer, &subject, &ts, &hash, &sig)
+            .unwrap_err()
+            .unwrap(),
+        ErrorCode::InvalidTimestamp.into(),
     );
 }
 
@@ -111,14 +117,20 @@ fn custom_window_zero_only_accepts_exact_timestamp() {
     // Only the exact ledger timestamp is accepted when the window is zero.
     let hash = payload_hash(&env, 1);
     let sig = sign_attestation(&env, &keypair, &contract_id, &issuer, &subject, NOW, &hash);
-    assert_eq!(client.submit_attestation(&issuer, &subject, &NOW, &hash, &sig), 0);
+    assert_eq!(
+        client.submit_attestation(&issuer, &subject, &NOW, &hash, &sig),
+        0
+    );
 
     for (tag, ts) in [(2u8, NOW - 1), (3u8, NOW + 1)] {
         let hash = payload_hash(&env, tag);
         let sig = sign_attestation(&env, &keypair, &contract_id, &issuer, &subject, ts, &hash);
         assert_eq!(
-            client.try_submit_attestation(&issuer, &subject, &ts, &hash, &sig).unwrap_err().unwrap(),
-            ErrorCode::InvalidTimestamp,
+            client
+                .try_submit_attestation(&issuer, &subject, &ts, &hash, &sig)
+                .unwrap_err()
+                .unwrap(),
+            ErrorCode::InvalidTimestamp.into(),
         );
     }
 }

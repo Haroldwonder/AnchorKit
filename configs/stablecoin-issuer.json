@@ -3,14 +3,14 @@
     "name": "stablecoin-issuer-anchor",
     "version": "1.0.0",
     "description": "AnchorKit instance for stablecoin issuance with collateral and reserve attestations",
-    "network": "stellar-public",
-    "admin_address": "GBAA5XKQC3KVDPD5OS3CHJJ24SB3BX7GI7XBXKNNCKQVPQVX6S3VT5O"
+    "network": "stellar-mainnet",
+    "admin_address": "GAQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCB5Q"
   },
   "attestors": {
     "registry": [
       {
         "name": "reserve-auditor",
-        "address": "GBAA5XKQC3KVDPD5OS3CHJJ24SB3BX7GI7XBXKNNCKQVPQVX6S3VT5O",
+        "address": "GAQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCB5Q",
         "description": "Independent auditor verifying reserve adequacy",
         "endpoint": "https://auditor.example.com/reserves",
         "role": "attestor",
@@ -18,7 +18,7 @@
       },
       {
         "name": "collateral-manager",
-        "address": "GBXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+        "address": "GAKRKFIVCUKRKFIVCUKRKFIVCUKRKFIVCUKRKFIVCUKRKFIVCUKRL26G",
         "description": "Manages collateral positions and liquidations",
         "endpoint": "https://collateral-mgmt.example.com/positions",
         "role": "attestor",
@@ -26,7 +26,7 @@
       },
       {
         "name": "treasury-manager",
-        "address": "GBYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY",
+        "address": "GALBMFQWCYLBMFQWCYLBMFQWCYLBMFQWCYLBMFQWCYLBMFQWCYLBMKWB",
         "description": "Authorizes mint, burn, and redeemable operations",
         "endpoint": "https://treasury-ops.example.com/authorize",
         "role": "attestor",
@@ -34,7 +34,7 @@
       },
       {
         "name": "risk-monitor",
-        "address": "GBZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+        "address": "GALROFYXC4LROFYXC4LROFYXC4LROFYXC4LROFYXC4LROFYXC4LRPFOD",
         "description": "Continuous monitoring of stablecoin risk parameters",
         "endpoint": "https://risk-system.example.com/monitor",
         "role": "attestor",

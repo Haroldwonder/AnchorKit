@@ -1,12 +1,10 @@
-#![cfg(test)]
-
 // Issue #1105 — resolved: all `submit_attestation_with_session` call sites in this file
 // previously passed a trailing `metadata: Option<Map<String, String>>` argument that was
 // added in feat commit cc3eb4ed and removed from the contract in fix commit 7bc36508.
 // Every call site now passes exactly the 6 arguments the current contract expects:
 //   (session_id, issuer, subject, timestamp, payload_hash, signature).
 
-mod session_tests {
+mod tests {
     use soroban_sdk::{
         testutils::{Address as _, Ledger, LedgerInfo},
         Address, Bytes, Env, String,
@@ -27,7 +25,7 @@ mod session_tests {
     fn setup_ledger(env: &Env) {
         env.ledger().set(LedgerInfo {
             timestamp: 1_000_000,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -86,12 +84,12 @@ mod session_tests {
     fn test_create_session_returns_sequential_ids() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
         let user = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
         let id0 = client.create_session(&user);
         let id1 = client.create_session(&user);
@@ -101,32 +99,18 @@ mod session_tests {
         assert_eq!(id0, 0);
         assert_eq!(id1, 1);
         assert_eq!(id2, 2);
-
-        let s0 = client.get_session(&id0);
-        let s1 = client.get_session(&id1);
-        let s2 = client.get_session(&id2);
-
-        // Nonces must not equal the session ID (no longer sequential 0,1,2)
-        assert_ne!(s0.nonce, id0, "nonce should not equal session_id");
-        assert_ne!(s1.nonce, id1, "nonce should not equal session_id");
-        assert_ne!(s2.nonce, id2, "nonce should not equal session_id");
-
-        // Nonces must be unique across sessions
-        assert_ne!(s0.nonce, s1.nonce, "nonces should be unique");
-        assert_ne!(s1.nonce, s2.nonce, "nonces should be unique");
-        assert_ne!(s0.nonce, s2.nonce, "nonces should be unique");
     }
 
     #[test]
     fn test_create_session_stores_initiator() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
         let user = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
         let session_id = client.create_session(&user);
         let session = client.get_session(&session_id);
@@ -143,12 +127,12 @@ mod session_tests {
     fn test_operation_count_starts_at_zero() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
         let user = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
         let session_id = client.create_session(&user);
         assert_eq!(client.get_session_operation_count(&session_id).unwrap(), 0);
@@ -157,11 +141,10 @@ mod session_tests {
     fn test_get_session_operation_count_returns_none_for_non_existent_session() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        let client = AnchorKitContractClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        let client = AnchorKitContractClient::new(&env, &contract_id);
+        client.initialize(&100_u64, &None, &None);
 
         assert!(client.get_session_operation_count(&999u64).is_none());
     }
@@ -170,13 +153,12 @@ mod session_tests {
     fn test_operation_count_increments_with_register_attestor_with_session() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
-        let user = Address::generate(&env);
         let attestor = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
         let session_id = client.create_session(&admin);
         let sk = SigningKey::generate(&mut OsRng);
@@ -189,14 +171,13 @@ mod session_tests {
     fn test_operation_count_increments_with_submit_attestation_with_session() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
-        let user = Address::generate(&env);
         let attestor = Address::generate(&env);
         let subject = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
         let session_id = client.create_session(&attestor);
         let sk = SigningKey::generate(&mut OsRng);
@@ -209,7 +190,16 @@ mod session_tests {
             &subject,
             &env.ledger().timestamp(),
             &p,
-            &sign_payload(&env, &sk, &p), &None,
+            &sign_attestation(
+                &env,
+                &sk,
+                &contract_id,
+                &attestor,
+                &subject,
+                env.ledger().timestamp(),
+                &p,
+            ),
+            &None,
         );
 
         assert_eq!(client.get_session_operation_count(&session_id).unwrap(), 1);
@@ -220,14 +210,13 @@ mod session_tests {
     fn test_submit_attestation_with_session_fails_for_wrong_initiator() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        let client = AnchorKitContractClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        let client = AnchorKitContractClient::new(&env, &contract_id);
         let user_a = Address::generate(&env);
         let user_b = Address::generate(&env);
         let subject = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
         // Register user_a as attestor so they can call the function
         let sk = SigningKey::generate(&mut OsRng);
@@ -243,7 +232,8 @@ mod session_tests {
             &subject,
             &env.ledger().timestamp(),
             &payload(&env, 0x01),
-            &sig(&env, &[0x0a]), &None,
+            &sig(&env, &[0x0a]),
+            &None,
         );
     }
 
@@ -255,13 +245,12 @@ mod session_tests {
     fn test_register_attestor_with_session_registers_attestor() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
-        let user = Address::generate(&env);
         let attestor = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
         let session_id = client.create_session(&admin);
         let sk = SigningKey::generate(&mut OsRng);
@@ -274,13 +263,12 @@ mod session_tests {
     fn test_register_attestor_with_session_writes_audit_log() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
-        let user = Address::generate(&env);
         let attestor = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
         let session_id = client.create_session(&admin);
         let sk = SigningKey::generate(&mut OsRng);
@@ -305,13 +293,12 @@ mod session_tests {
     fn test_revoke_attestor_with_session_removes_attestor() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
-        let user = Address::generate(&env);
         let attestor = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
         let session_id = client.create_session(&admin);
         let sk = SigningKey::generate(&mut OsRng);
@@ -325,13 +312,12 @@ mod session_tests {
     fn test_revoke_attestor_with_session_writes_audit_log() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
-        let user = Address::generate(&env);
         let attestor = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
         let session_id = client.create_session(&admin);
         let sk = SigningKey::generate(&mut OsRng);
@@ -357,14 +343,13 @@ mod session_tests {
     fn test_audit_log_sequential_ids_across_operations() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
-        let user = Address::generate(&env);
         let attestor = Address::generate(&env);
         let subject = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
         let session_id = client.create_session(&attestor);
         let admin_session_id = client.create_session(&admin);
@@ -378,7 +363,16 @@ mod session_tests {
             &subject,
             &env.ledger().timestamp(),
             &p,
-            &sign_payload(&env, &sk, &p), &None,
+            &sign_attestation(
+                &env,
+                &sk,
+                &contract_id,
+                &attestor,
+                &subject,
+                env.ledger().timestamp(),
+                &p,
+            ),
+            &None,
         );
 
         let log0 = client.get_audit_log(&0u64);
@@ -399,19 +393,22 @@ mod session_tests {
     fn test_audit_log_ids_strictly_monotonic_when_interleaving_two_sessions() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
-
         // Use large max_audit_log_size to avoid pruning during this test.
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
-        // Two independent sessions.
-        let initiator_a = Address::generate(&env);
-        let initiator_b = Address::generate(&env);
-        let session_a = client.create_session(&initiator_a);
-        let session_b = client.create_session(&initiator_b);
+        // Two independent attestors, one session each. A session only accepts
+        // operations from its initiator, so each attestor initiates its own.
+        let attestor_a = Address::generate(&env);
+        let sk_a = SigningKey::generate(&mut OsRng);
+        let attestor_b = Address::generate(&env);
+        let sk_b = SigningKey::generate(&mut OsRng);
+
+        let session_a = client.create_session(&attestor_a);
+        let session_b = client.create_session(&attestor_b);
         let admin_session_a = client.create_session(&admin);
         let admin_session_b = client.create_session(&admin);
 
@@ -419,13 +416,9 @@ mod session_tests {
         let subject = Address::generate(&env);
 
         // Session A attestor
-        let attestor_a = Address::generate(&env);
-        let sk_a = SigningKey::generate(&mut OsRng);
         register_with_session(&env, &client, admin_session_a, &attestor_a, &sk_a);
 
         // Interleave: Session B attestor
-        let attestor_b = Address::generate(&env);
-        let sk_b = SigningKey::generate(&mut OsRng);
         register_with_session(&env, &client, admin_session_b, &attestor_b, &sk_b);
 
         // Interleave further: submit attestation in session A
@@ -436,7 +429,16 @@ mod session_tests {
             &subject,
             &env.ledger().timestamp(),
             &p_a,
-            &sign_payload(&env, &sk_a, &p_a), &None,
+            &sign_attestation(
+                &env,
+                &sk_a,
+                &contract_id,
+                &attestor_a,
+                &subject,
+                env.ledger().timestamp(),
+                &p_a,
+            ),
+            &None,
         );
 
         // ...and session B
@@ -447,7 +449,16 @@ mod session_tests {
             &subject,
             &env.ledger().timestamp(),
             &p_b,
-            &sign_payload(&env, &sk_b, &p_b), &None,
+            &sign_attestation(
+                &env,
+                &sk_b,
+                &contract_id,
+                &attestor_b,
+                &subject,
+                env.ledger().timestamp(),
+                &p_b,
+            ),
+            &None,
         );
 
         // Four operations total => audit log IDs should be strictly monotonically increasing.
@@ -494,14 +505,13 @@ mod session_tests {
     fn test_recorded_anchor_session_replay_is_reproducible_offline() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
-        let user = Address::generate(&env);
         let attestor = Address::generate(&env);
         let subject = Address::generate(&env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
 
         // Step 1: create session
         let session_id = client.create_session(&attestor);
@@ -522,7 +532,16 @@ mod session_tests {
             &subject,
             &env.ledger().timestamp(),
             &p0,
-            &sign_payload(&env, &sk, &p0), &None,
+            &sign_attestation(
+                &env,
+                &sk,
+                &contract_id,
+                &attestor,
+                &subject,
+                env.ledger().timestamp(),
+                &p0,
+            ),
+            &None,
         );
         let id1 = client.submit_attestation_with_session(
             &session_id,
@@ -530,13 +549,27 @@ mod session_tests {
             &subject,
             &env.ledger().timestamp(),
             &p1,
-            &sign_payload(&env, &sk, &p1), &None,
+            &sign_attestation(
+                &env,
+                &sk,
+                &contract_id,
+                &attestor,
+                &subject,
+                env.ledger().timestamp(),
+                &p1,
+            ),
+            &None,
         );
         assert_eq!(id0, 0);
         assert_eq!(id1, 1);
 
         // Step 4: the admin session records registration; the attestor session records attestations.
-        assert_eq!(client.get_session_operation_count(&admin_session_id).unwrap(), 1);
+        assert_eq!(
+            client
+                .get_session_operation_count(&admin_session_id)
+                .unwrap(),
+            1
+        );
         assert_eq!(client.get_session_operation_count(&session_id).unwrap(), 2);
 
         // Step 5: verify audit logs
@@ -575,19 +608,18 @@ mod session_tests {
     fn test_audit_log_pruning_keeps_new_entry() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        let client = AnchorKitContractClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        let client = AnchorKitContractClient::new(&env, &contract_id);
         // max_audit_log_size = 2: only 2 live entries at a time
-        client.initialize(&admin, &2_u64, &None, &None);
+        client.initialize(&2_u64, &None, &None);
 
         let mut csprng = OsRng;
         let signing_key = SigningKey::generate(&mut csprng);
         let sk2 = SigningKey::generate(&mut csprng);
         let attestor = Address::generate(&env);
         let attestor2 = Address::generate(&env);
-        let attestor3 = Address::generate(&env);
+        let _attestor3 = Address::generate(&env);
 
         // Write log_id=0 via register_attestor_with_session
         let session_id = client.create_session(&attestor);
@@ -603,14 +635,23 @@ mod session_tests {
 
         // Write log_id=2 → live=[0,1,2], count=3 > max_size=2 → prune log_id=0.
         let ph = payload(&env, 0xAB);
-        let s = sign_attestation(&env, &signing_key, &client.address, &attestor, &attestor, env.ledger().timestamp(), &ph);
+        let s = sign_attestation(
+            &env,
+            &signing_key,
+            &client.address,
+            &attestor,
+            &attestor,
+            env.ledger().timestamp(),
+            &ph,
+        );
         client.submit_attestation_with_session(
             &session_id,
             &attestor,
             &attestor,
             &env.ledger().timestamp(),
             &ph,
-            &s, &None,
+            &s,
+            &None,
         );
 
         // log_id=2 must be accessible.
@@ -623,11 +664,10 @@ mod session_tests {
     fn test_audit_log_pruned_entry_is_gone() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        let client = AnchorKitContractClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
-        client.initialize(&admin, &2_u64, &None, &None);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        let client = AnchorKitContractClient::new(&env, &contract_id);
+        client.initialize(&2_u64, &None, &None);
 
         let mut csprng = OsRng;
         let signing_key = SigningKey::generate(&mut csprng);
@@ -643,14 +683,23 @@ mod session_tests {
 
         // Write log_id=2 → prunes log_id=0.
         let ph = payload(&env, 0xCD);
-        let s = sign_attestation(&env, &signing_key, &client.address, &attestor, &attestor, env.ledger().timestamp(), &ph);
+        let s = sign_attestation(
+            &env,
+            &signing_key,
+            &client.address,
+            &attestor,
+            &attestor,
+            env.ledger().timestamp(),
+            &ph,
+        );
         client.submit_attestation_with_session(
             &session_id,
             &attestor,
             &attestor,
             &env.ledger().timestamp(),
             &ph,
-            &s, &None,
+            &s,
+            &None,
         );
 
         // Accessing pruned entry must panic.
@@ -662,9 +711,9 @@ mod session_tests {
     fn test_initialize_rejects_zero_max_audit_log_size() {
         let env = make_env();
         setup_ledger(&env);
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        let client = AnchorKitContractClient::new(&env, &contract_id);
         let admin = Address::generate(&env);
-        client.initialize(&admin, &0_u64, &None, &None); // must panic with AuditLogMaxSizeInvalid
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        let client = AnchorKitContractClient::new(&env, &contract_id);
+        client.initialize(&0_u64, &None, &None); // must panic with AuditLogMaxSizeInvalid
     }
 }

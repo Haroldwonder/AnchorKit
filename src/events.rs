@@ -1,4 +1,47 @@
-use soroban_sdk::{contracttype, Address, Bytes, BytesN, String, Symbol};
+// The soroban `#[contracttype]` macro generates a sibling `impl` block with a
+// public `spec_xdr()` function that rustc's `missing_docs` lint flags. That
+// generated impl cannot carry a doc comment or an item-level `#[allow]` from
+// user code, so this module opts out of `missing_docs` (scoped to this file
+// only). All hand-written public items here remain documented.
+#![allow(missing_docs)]
+
+use soroban_sdk::{
+    contracttype, events::Event, Address, Bytes, BytesN, Env, IntoVal, String, Symbol, Topics, Val,
+};
+
+/// Typed event wrapper that keeps the exact topics/data encoding of the old
+/// `env.events().publish(topics, data)` calls while using the non-deprecated
+/// `publish_event` API.
+///
+/// `topics` here is the full tuple of topic values (including any id that also
+/// appears inside `data`), and `data` is encoded exactly like the old API.
+pub struct AnchorEvent<T, D> {
+    topics: T,
+    data: D,
+}
+
+impl<T, D> AnchorEvent<T, D> {
+    /// Builds an event from its topic tuple and data payload.
+    pub fn new(topics: T, data: D) -> Self {
+        Self { topics, data }
+    }
+}
+
+impl<T, D> Event for AnchorEvent<T, D>
+where
+    T: Topics,
+    D: IntoVal<Env, Val>,
+{
+    /// Returns the event's topics, encoded as XDR values.
+    fn topics(&self, env: &Env) -> soroban_sdk::Vec<Val> {
+        self.topics.into_val(env)
+    }
+
+    /// Returns the event's data payload, encoded as an XDR value.
+    fn data(&self, env: &Env) -> Val {
+        self.data.into_val(env)
+    }
+}
 
 #[contracttype]
 #[derive(Clone)]
@@ -60,26 +103,37 @@ pub struct AuditLogPruned {
     pub new_offset: u64,
 }
 
+/// Emitted when an attestor's endpoint is updated by the admin.
 #[contracttype]
 #[derive(Clone)]
 pub struct EndpointUpdated {
+    /// The attestor whose endpoint changed.
     pub attestor: Address,
+    /// New endpoint URL for the attestor.
     pub endpoint: String,
 }
 
+/// Emitted when an anchor is deactivated due to repeated endpoint failures.
 #[contracttype]
 #[derive(Clone)]
 pub struct AnchorDeactivated {
+    /// The anchor that was deactivated.
     pub anchor: Address,
+    /// Number of consecutive endpoint failures observed.
     pub failure_count: u32,
+    /// Configured failure threshold that triggered deactivation.
     pub threshold: u32,
 }
 
+/// Emitted when an admin resets an attestor's rate limit counters.
 #[contracttype]
 #[derive(Clone)]
 pub struct RateLimitReset {
+    /// The attestor whose rate limits were reset.
     pub attestor: Address,
+    /// The admin who performed the reset.
     pub admin: Address,
+    /// Ledger timestamp when the reset occurred.
     pub timestamp: u64,
 }
 
@@ -330,5 +384,47 @@ pub struct SchemaRegistered {
 pub struct SchemaRemoved {
     pub schema_id: Symbol,
     pub admin: Address,
+    pub timestamp: u64,
+}
+
+/// Emitted by the admin config setters (#1566) so monitors can see the
+/// previous value alongside the new one.
+#[contracttype]
+#[derive(Clone)]
+pub struct MaxPageSizeUpdated {
+    pub old: u32,
+    pub new: u32,
+    pub admin: Address,
+}
+
+#[contracttype]
+#[derive(Clone)]
+pub struct ReplayWindowUpdated {
+    pub old: u64,
+    pub new: u64,
+    pub admin: Address,
+}
+
+#[contracttype]
+#[derive(Clone)]
+pub struct ClockSkewUpdated {
+    pub old: u64,
+    pub new: u64,
+    pub admin: Address,
+}
+
+/// Emitted by `reactivate_anchor` (#1564).
+#[contracttype]
+#[derive(Clone)]
+pub struct AnchorReactivated {
+    pub anchor: Address,
+    pub timestamp: u64,
+}
+
+/// Emitted by `remove_anchor` (#1564/#1565).
+#[contracttype]
+#[derive(Clone)]
+pub struct AnchorRemoved {
+    pub anchor: Address,
     pub timestamp: u64,
 }

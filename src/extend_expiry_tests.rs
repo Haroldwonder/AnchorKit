@@ -1,7 +1,5 @@
-#![cfg(test)]
-
 use soroban_sdk::{
-    testutils::{Address as _, Ledger, LedgerInfo},
+    testutils::{Address as _, Events as _, Ledger, LedgerInfo},
     Address, Bytes, Env, String,
 };
 
@@ -17,7 +15,7 @@ fn make_env() -> Env {
     env.mock_all_auths();
     env.ledger().set(LedgerInfo {
         timestamp: NOW,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 100,
         network_id: Default::default(),
         base_reserve: 100,
@@ -40,7 +38,8 @@ fn setup_attestation(
     id: u64,
     expires_at: Option<u64>,
 ) -> (Address, AnchorKitContractClient<'static>) {
-    let contract_id = env.register_contract(None, AnchorKitContract);
+    let admin = Address::generate(env);
+    let contract_id = env.register(AnchorKitContract, (admin,));
     let client = AnchorKitContractClient::new(env, &contract_id);
 
     let attestation = Attestation {
@@ -77,12 +76,15 @@ fn issuer_can_extend_expiry_and_event_is_emitted() {
     let subject = Address::generate(&env);
     let (_, client) = setup_attestation(&env, &issuer, &subject, 0, Some(NOW + 1_000));
 
-    let events_before = env.events().all().events().len();
     client.extend_attestation_expiry(&issuer, &0, &(NOW + 5_000));
+    // SDK 26 clears the event buffer at the start of every invocation, so read
+    // it right after the extend before any further contract call.
+    let events_after_extend = env.events().all().events().len();
 
     let stored = client.get_attestation(&0).unwrap();
     assert_eq!(stored.expires_at, Some(NOW + 5_000));
-    assert!(env.events().all().events().len() > events_before);
+    // Both the expiry-extended event and the audit-logged event are emitted.
+    assert!(events_after_extend >= 2);
 }
 
 #[test]
@@ -92,8 +94,10 @@ fn extension_writes_audit_entry_and_event() {
     let subject = Address::generate(&env);
     let (_, client) = setup_attestation(&env, &issuer, &subject, 0, Some(NOW + 1_000));
 
-    let events_before = env.events().all().events().len();
     client.extend_attestation_expiry(&issuer, &0, &(NOW + 5_000));
+    // SDK 26 clears the event buffer at the start of every invocation, so read
+    // it right after the extend before any further contract call.
+    let events_after_extend = env.events().all().events().len();
 
     // First audit entry written on a fresh contract has log_id 0.
     let audit = client.get_audit_log(&0);
@@ -110,8 +114,10 @@ fn extension_writes_audit_entry_and_event() {
         String::from_str(&env, "attestation_id=0 new_expires_at=1700005000")
     );
 
-    // Both the expiry-extended event and the audit-logged event are emitted.
-    assert!(env.events().all().events().len() >= events_before + 2);
+    // SDK 26 clears the event buffer at the start of every invocation, so the
+    // pre-extend count is stale; assert the extend's own buffer holds both the
+    // expiry-extended event and the audit-logged event.
+    assert!(events_after_extend >= 2);
 }
 
 #[test]
@@ -147,11 +153,14 @@ fn non_issuer_cannot_extend_expiry() {
             .try_extend_attestation_expiry(&stranger, &0, &(NOW + 5_000))
             .unwrap_err()
             .unwrap(),
-        ErrorCode::UnauthorizedAttestor,
+        ErrorCode::UnauthorizedAttestor.into(),
     );
 
     // Stored expiry is untouched.
-    assert_eq!(client.get_attestation(&0).unwrap().expires_at, Some(NOW + 1_000));
+    assert_eq!(
+        client.get_attestation(&0).unwrap().expires_at,
+        Some(NOW + 1_000)
+    );
 }
 
 #[test]
@@ -167,7 +176,7 @@ fn new_expiry_must_be_later_than_current() {
             .try_extend_attestation_expiry(&issuer, &0, &(NOW + 1_000))
             .unwrap_err()
             .unwrap(),
-        ErrorCode::InvalidTimestamp,
+        ErrorCode::InvalidTimestamp.into(),
     );
     // Earlier than the current expiry is rejected.
     assert_eq!(
@@ -175,10 +184,13 @@ fn new_expiry_must_be_later_than_current() {
             .try_extend_attestation_expiry(&issuer, &0, &(NOW + 500))
             .unwrap_err()
             .unwrap(),
-        ErrorCode::InvalidTimestamp,
+        ErrorCode::InvalidTimestamp.into(),
     );
 
-    assert_eq!(client.get_attestation(&0).unwrap().expires_at, Some(NOW + 1_000));
+    assert_eq!(
+        client.get_attestation(&0).unwrap().expires_at,
+        Some(NOW + 1_000)
+    );
 }
 
 #[test]
@@ -193,7 +205,7 @@ fn attestation_without_expiry_cannot_be_extended() {
             .try_extend_attestation_expiry(&issuer, &0, &(NOW + 5_000))
             .unwrap_err()
             .unwrap(),
-        ErrorCode::InvalidTimestamp,
+        ErrorCode::InvalidTimestamp.into(),
     );
 
     // Still has no expiry after the rejected call.

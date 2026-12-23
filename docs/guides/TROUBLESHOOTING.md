@@ -59,7 +59,7 @@ See also: [ERROR_CODES_REFERENCE.md](../features/ERROR_CODES_REFERENCE.md), [GLO
 
 **Code:** 1
 
-**Cause:** `initialize` was called on a contract that already has an admin.
+**Cause:** `initialize` was called twice. The admin is set once at deploy by the constructor; `initialize` only configures the remaining settings and can run once.
 
 **Fix:** Skip initialization; use admin functions (`propose_admin`) to change configuration.
 
@@ -213,7 +213,7 @@ See also: [ERROR_CODES_REFERENCE.md](../features/ERROR_CODES_REFERENCE.md), [GLO
 
 **Cause:** The contract has not been initialized.
 
-**Fix:** Call `initialize` with an admin address.
+**Fix:** Deploy through the constructor (`--admin <ADDRESS>`), then call `initialize` for the configuration.
 
 ## CacheExpired
 

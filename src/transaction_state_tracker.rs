@@ -7,6 +7,12 @@
 //! Use this tracker in your client SDK to maintain local state of transaction
 //! lifecycle without storing state on the blockchain.
 
+// The soroban `#[contracttype]` / `#[contracterror]` macros generate a sibling
+// `impl` block with a public `spec_xdr()` function that rustc's `missing_docs`
+// lint flags. That generated impl cannot carry a doc comment or an item-level
+// `#[allow]` from user code, so this module opts out of `missing_docs` (scoped
+// to this file only). All hand-written public items here remain documented.
+#![allow(missing_docs)]
 use soroban_sdk::{contracttype, Address, Env, String};
 
 /// Transaction states for the state tracker
@@ -14,15 +20,20 @@ use soroban_sdk::{contracttype, Address, Env, String};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum TransactionState {
+    /// Transaction created but not yet started.
     Pending = 1,
+    /// Transaction is being processed.
     InProgress = 2,
+    /// Transaction finished successfully (terminal).
     Completed = 3,
+    /// Transaction failed (terminal).
     Failed = 4,
     /// Unrecognized state string from a future or unknown protocol version
     Unknown = 5,
 }
 
 impl TransactionState {
+    /// Lowercase string form of the state, as used in anchor responses.
     pub fn as_str(&self) -> &'static str {
         match self {
             TransactionState::Pending => "pending",
@@ -33,6 +44,10 @@ impl TransactionState {
         }
     }
 
+    /// Parse a state string, falling back to [`TransactionState::Unknown`].
+    ///
+    /// Not [`core::str::FromStr`] on purpose: parsing is total and never fails.
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s {
             "pending" => TransactionState::Pending,
@@ -48,7 +63,9 @@ impl TransactionState {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StateTransition {
+    /// State reached at this point in the lifecycle.
     pub state: TransactionState,
+    /// Ledger timestamp in Unix seconds when the transition happened.
     pub timestamp: u64,
 }
 
@@ -56,12 +73,19 @@ pub struct StateTransition {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TransactionStateRecord {
+    /// Unique transaction identifier.
     pub transaction_id: u64,
+    /// Current state of the transaction.
     pub state: TransactionState,
+    /// Address that initiated the transaction.
     pub initiator: Address,
+    /// Ledger timestamp in Unix seconds when the transaction was created.
     pub timestamp: u64,
+    /// Ledger timestamp in Unix seconds of the most recent update.
     pub last_updated: u64,
+    /// Error message set when the transaction failed.
     pub error_message: Option<String>,
+    /// Ordered list of state transitions for this transaction.
     pub history: soroban_sdk::Vec<StateTransition>,
 }
 
@@ -80,6 +104,12 @@ pub struct TransactionStateTracker {
     /// Per-state counters indexed by TransactionState discriminant (1-based).
     /// Index 0 is unused; indices 1-5 map to Pending/InProgress/Completed/Failed/Unknown.
     state_counts: [u64; 6],
+}
+
+impl Default for TransactionStateTracker {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl TransactionStateTracker {
@@ -115,7 +145,10 @@ impl TransactionStateTracker {
                 .cache
                 .values()
                 .filter(|r| {
-                    matches!(r.state, TransactionState::Completed | TransactionState::Failed)
+                    matches!(
+                        r.state,
+                        TransactionState::Completed | TransactionState::Failed
+                    )
                 })
                 .min_by_key(|r| r.last_updated)
                 .map(|r| r.transaction_id);
@@ -284,7 +317,6 @@ impl TransactionStateTracker {
         }
     }
 
-
     /// Get all transactions in a specific state
     pub fn get_transactions_by_state(
         &self,
@@ -315,7 +347,10 @@ impl TransactionStateTracker {
             return Err(String::from_str(env, "Contract admin is not configured"));
         };
         if admin != &expected_admin {
-            return Err(String::from_str(env, "Only the contract admin can clear the cache"));
+            return Err(String::from_str(
+                env,
+                "Only the contract admin can clear the cache",
+            ));
         }
         admin.require_auth();
         self.cache = alloc::collections::BTreeMap::new();
@@ -339,17 +374,18 @@ impl TransactionStateTracker {
 mod tests {
     use super::*;
     use crate::contract::AnchorKitContract;
-    use soroban_sdk::Env;
     use soroban_sdk::testutils::Address;
+    use soroban_sdk::Env;
 
     fn with_contract<F, R>(f: F) -> R
     where
-        F: FnOnce(Env) -> R,
+        F: FnOnce(Env, soroban_sdk::Address) -> R,
     {
         let env = Env::default();
         env.mock_all_auths();
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        env.as_contract(&contract_id, || f(env.clone()))
+        let admin = soroban_sdk::Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        env.as_contract(&contract_id, || f(env.clone(), admin))
     }
 
     #[test]
@@ -476,14 +512,25 @@ mod tests {
         let mut tracker = TransactionStateTracker::with_capacity(2);
         let initiator = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
 
-        tracker.create_transaction(1, initiator.clone(), &env).unwrap();
-        tracker.fail_transaction(1, String::from_str(&env, "e"), &env).unwrap();
-        tracker.create_transaction(2, initiator.clone(), &env).unwrap();
-        tracker.create_transaction(3, initiator.clone(), &env).unwrap();
+        tracker
+            .create_transaction(1, initiator.clone(), &env)
+            .unwrap();
+        tracker
+            .fail_transaction(1, String::from_str(&env, "e"), &env)
+            .unwrap();
+        tracker
+            .create_transaction(2, initiator.clone(), &env)
+            .unwrap();
+        tracker
+            .create_transaction(3, initiator.clone(), &env)
+            .unwrap();
 
         assert_eq!(tracker.cache_size(), 2);
         assert!(tracker.get_transaction_state(1, &env).unwrap().is_none());
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::Failed), 0);
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::Failed),
+            0
+        );
 
         // Non-terminal records are never evicted.
         tracker.create_transaction(4, initiator, &env).unwrap();
@@ -496,17 +543,17 @@ mod tests {
 
     #[test]
     fn test_clear_cache() {
-        with_contract(|env| {
-        let admin = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
-        AnchorKitContract::initialize(env.clone(), admin.clone(), 100, None, None).unwrap();
-        let mut tracker = TransactionStateTracker::new();
-        let initiator = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
+        with_contract(|env, admin| {
+            AnchorKitContract::initialize(env.clone(), 100, None, None).unwrap();
+            let mut tracker = TransactionStateTracker::new();
+            let initiator =
+                <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
 
-        tracker.create_transaction(1, initiator.clone(), &env).ok();
-        let clear_result = tracker.clear_cache(&admin, &env);
+            tracker.create_transaction(1, initiator.clone(), &env).ok();
+            let clear_result = tracker.clear_cache(&admin, &env);
 
-        assert!(clear_result.is_ok());
-        assert_eq!(tracker.cache_size(), 0);
+            assert!(clear_result.is_ok());
+            assert_eq!(tracker.cache_size(), 0);
         });
     }
 
@@ -532,7 +579,7 @@ mod tests {
 
     #[test]
     fn test_unknown_state_counter() {
-        let env = Env::default();
+        let _env = Env::default();
         let mut tracker = TransactionStateTracker::new();
 
         // Verify that Unknown state (index 5) is accessible without panic
@@ -542,14 +589,24 @@ mod tests {
         // Directly increment the Unknown state counter to simulate a transition
         // This verifies the array is large enough
         tracker.state_counts[TransactionState::Unknown as usize] = 1;
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::Unknown), 1);
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::Unknown),
+            1
+        );
     }
 
     #[test]
     fn test_clear_cache_fails_closed_without_stored_admin() {
         let env = Env::default();
-        let contract_id = env.register_contract(None, crate::contract::AnchorKitContract);
+        env.mock_all_auths();
         let admin = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        // Drop the constructor-written admin to reproduce an uninitialized contract.
+        env.as_contract(&contract_id, || {
+            env.storage()
+                .instance()
+                .remove(&crate::storage::key_admin(&env));
+        });
         let mut tracker = TransactionStateTracker::new();
 
         let result = env.as_contract(&contract_id, || tracker.clear_cache(&admin, &env));
@@ -558,10 +615,12 @@ mod tests {
 
     #[test]
     fn test_clear_cache_rejects_self_authorized_non_admin() {
-        with_contract(|env| {
-            let initiator = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
-            let unprivileged_user = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
-            AnchorKitContract::initialize(env.clone(), initiator.clone(), 100, None, None).unwrap();
+        with_contract(|env, admin| {
+            let initiator =
+                <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
+            let unprivileged_user =
+                <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
+            AnchorKitContract::initialize(env.clone(), 100, None, None).unwrap();
             let mut tracker = TransactionStateTracker::new();
 
             tracker.create_transaction(1, initiator.clone(), &env).ok();
@@ -571,7 +630,7 @@ mod tests {
             assert!(clear_result.is_err());
             assert_eq!(tracker.cache_size(), 1);
 
-            assert!(tracker.clear_cache(&initiator, &env).is_ok());
+            assert!(tracker.clear_cache(&admin, &env).is_ok());
             assert_eq!(tracker.cache_size(), 0);
         });
     }
@@ -592,7 +651,10 @@ mod tests {
 
         // Attempting to restart a completed transaction must fail
         let err = tracker.start_transaction(1, &env);
-        assert!(err.is_err(), "start_transaction on Completed should be rejected");
+        assert!(
+            err.is_err(),
+            "start_transaction on Completed should be rejected"
+        );
     }
 
     #[test]
@@ -606,7 +668,10 @@ mod tests {
         tracker.complete_transaction(1, &env).unwrap();
 
         let err = tracker.fail_transaction(1, String::from_str(&env, "late failure"), &env);
-        assert!(err.is_err(), "fail_transaction on Completed should be rejected");
+        assert!(
+            err.is_err(),
+            "fail_transaction on Completed should be rejected"
+        );
     }
 
     #[test]
@@ -620,7 +685,10 @@ mod tests {
         tracker.complete_transaction(1, &env).unwrap();
 
         let err = tracker.complete_transaction(1, &env);
-        assert!(err.is_err(), "complete_transaction on Completed should be rejected");
+        assert!(
+            err.is_err(),
+            "complete_transaction on Completed should be rejected"
+        );
     }
 
     #[test]
@@ -630,10 +698,15 @@ mod tests {
         let initiator = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
 
         tracker.create_transaction(1, initiator, &env).unwrap();
-        tracker.fail_transaction(1, String::from_str(&env, "error"), &env).unwrap();
+        tracker
+            .fail_transaction(1, String::from_str(&env, "error"), &env)
+            .unwrap();
 
         let err = tracker.start_transaction(1, &env);
-        assert!(err.is_err(), "start_transaction on Failed should be rejected");
+        assert!(
+            err.is_err(),
+            "start_transaction on Failed should be rejected"
+        );
     }
 
     #[test]
@@ -643,10 +716,15 @@ mod tests {
         let initiator = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
 
         tracker.create_transaction(1, initiator, &env).unwrap();
-        tracker.fail_transaction(1, String::from_str(&env, "error"), &env).unwrap();
+        tracker
+            .fail_transaction(1, String::from_str(&env, "error"), &env)
+            .unwrap();
 
         let err = tracker.complete_transaction(1, &env);
-        assert!(err.is_err(), "complete_transaction on Failed should be rejected");
+        assert!(
+            err.is_err(),
+            "complete_transaction on Failed should be rejected"
+        );
     }
 
     #[test]
@@ -656,10 +734,15 @@ mod tests {
         let initiator = <soroban_sdk::Address as soroban_sdk::testutils::Address>::generate(&env);
 
         tracker.create_transaction(1, initiator, &env).unwrap();
-        tracker.fail_transaction(1, String::from_str(&env, "first error"), &env).unwrap();
+        tracker
+            .fail_transaction(1, String::from_str(&env, "first error"), &env)
+            .unwrap();
 
         let err = tracker.fail_transaction(1, String::from_str(&env, "second error"), &env);
-        assert!(err.is_err(), "fail_transaction on Failed should be rejected");
+        assert!(
+            err.is_err(),
+            "fail_transaction on Failed should be rejected"
+        );
     }
 
     #[test]
@@ -672,7 +755,10 @@ mod tests {
         tracker.create_transaction(1, initiator, &env).unwrap();
 
         let err = tracker.complete_transaction(1, &env);
-        assert!(err.is_err(), "complete_transaction on Pending (skipping InProgress) should be rejected");
+        assert!(
+            err.is_err(),
+            "complete_transaction on Pending (skipping InProgress) should be rejected"
+        );
     }
 
     #[test]
@@ -699,14 +785,26 @@ mod tests {
         tracker.start_transaction(1, &env).unwrap();
         tracker.complete_transaction(1, &env).unwrap();
 
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::Completed), 1);
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::InProgress), 0);
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::Completed),
+            1
+        );
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::InProgress),
+            0
+        );
 
         // Rejected transition — counts must remain unchanged
         tracker.start_transaction(1, &env).ok();
 
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::Completed), 1);
-        assert_eq!(tracker.get_transaction_count_by_state(TransactionState::InProgress), 0);
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::Completed),
+            1
+        );
+        assert_eq!(
+            tracker.get_transaction_count_by_state(TransactionState::InProgress),
+            0
+        );
     }
 
     #[test]
@@ -718,27 +816,47 @@ mod tests {
 
         tracker.create_transaction(1, initiator, &env).unwrap();
         tracker.complete_transaction(1, &env).unwrap_err(); // Pending → Completed invalid
-        tracker.start_transaction(1, &env).unwrap();        // Pending → InProgress OK
-        tracker.complete_transaction(1, &env).unwrap();     // InProgress → Completed OK
+        tracker.start_transaction(1, &env).unwrap(); // Pending → InProgress OK
+        tracker.complete_transaction(1, &env).unwrap(); // InProgress → Completed OK
 
         // All further transitions must be rejected
         assert!(tracker.start_transaction(1, &env).is_err());
-        assert!(tracker.fail_transaction(1, String::from_str(&env, "msg"), &env).is_err());
+        assert!(tracker
+            .fail_transaction(1, String::from_str(&env, "msg"), &env)
+            .is_err());
         assert!(tracker.complete_transaction(1, &env).is_err());
     }
 
     #[test]
     fn test_from_str_parses_valid_states() {
-        assert_eq!(TransactionState::from_str("pending"), TransactionState::Pending);
-        assert_eq!(TransactionState::from_str("in_progress"), TransactionState::InProgress);
-        assert_eq!(TransactionState::from_str("completed"), TransactionState::Completed);
-        assert_eq!(TransactionState::from_str("failed"), TransactionState::Failed);
+        assert_eq!(
+            TransactionState::from_str("pending"),
+            TransactionState::Pending
+        );
+        assert_eq!(
+            TransactionState::from_str("in_progress"),
+            TransactionState::InProgress
+        );
+        assert_eq!(
+            TransactionState::from_str("completed"),
+            TransactionState::Completed
+        );
+        assert_eq!(
+            TransactionState::from_str("failed"),
+            TransactionState::Failed
+        );
     }
 
     #[test]
     fn test_from_str_unknown_state_fallback() {
-        assert_eq!(TransactionState::from_str("unknown"), TransactionState::Unknown);
-        assert_eq!(TransactionState::from_str("invalid"), TransactionState::Unknown);
+        assert_eq!(
+            TransactionState::from_str("unknown"),
+            TransactionState::Unknown
+        );
+        assert_eq!(
+            TransactionState::from_str("invalid"),
+            TransactionState::Unknown
+        );
         assert_eq!(TransactionState::from_str(""), TransactionState::Unknown);
     }
 

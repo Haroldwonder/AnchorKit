@@ -20,18 +20,19 @@
 //! Every real request to a SEP-31 endpoint must include an
 //! `Authorization: Bearer <jwt>` header obtained via SEP-10.  That step is
 //! omitted here because it requires a live Stellar network connection.
+//!
+//! The `sep31` and `errors` modules are private, so we import everything
+//! through the crate root re-exports.
 
-use anchorkit::sep31::{
-    get_sep31_info, get_sep31_transaction, handle_sep31_http_status,
-    initiate_sep31_transaction, set_sep31_callback, update_sep31_transaction,
-    RawSep31Asset, RawSep31CallbackRequest, RawSep31Field, RawSep31InfoResponse,
-    RawSep31TransactionRequest, RawSep31TransactionResponse,
-    RawSep31TransactionStatusResponse, RawSep31UpdateRequest, Sep31TransactionStatus,
+use anchorkit::{
+    get_sep31_info, get_sep31_transaction, handle_sep31_http_status, initiate_sep31_transaction,
+    set_sep31_callback, update_sep31_transaction, AnchorKitError, RawSep31Asset,
+    RawSep31CallbackRequest, RawSep31Field, RawSep31InfoResponse, RawSep31TransactionRequest,
+    RawSep31TransactionResponse, RawSep31TransactionStatusResponse, RawSep31UpdateRequest,
+    Sep31TransactionStatus,
 };
-use anchorkit::errors::AnchorKitError;
 
-const RECEIVER_STELLAR_ACCOUNT: &str =
-    "GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZX";
+const RECEIVER_STELLAR_ACCOUNT: &str = "GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZX";
 
 fn sep() {
     println!("\n{}", "─".repeat(60));
@@ -208,22 +209,33 @@ fn demo_get_transaction() {
     println!("  Poll #2 (HTTP 200):");
     match get_sep31_transaction(200, completed) {
         Ok(tx) => {
-            println!("    status={} terminal={}", tx.status.as_str(), tx.status.is_terminal());
+            println!(
+                "    status={} terminal={}",
+                tx.status.as_str(),
+                tx.status.is_terminal()
+            );
             println!("    external_id={:?}", tx.external_transaction_id);
         }
         Err(e) => println!("    ✗ {e}"),
     }
 
     let dummy = RawSep31TransactionStatusResponse {
-        id: "MISSING".to_string(), status: "".to_string(), message: None,
-        amount_in: None, amount_out: None, amount_fee: None,
+        id: "MISSING".to_string(),
+        status: "".to_string(),
+        message: None,
+        amount_in: None,
+        amount_out: None,
+        amount_fee: None,
         stellar_account_id: RECEIVER_STELLAR_ACCOUNT.to_string(),
-        stellar_memo: None, stellar_memo_type: None,
-        started_at: None, completed_at: None, external_transaction_id: None,
+        stellar_memo: None,
+        stellar_memo_type: None,
+        started_at: None,
+        completed_at: None,
+        external_transaction_id: None,
     };
     println!("  Simulated HTTP 404:");
     match get_sep31_transaction(404, dummy) {
-        Ok(_)  => println!("    Should not succeed"),
+        Ok(_) => println!("    Should not succeed"),
         Err(e) => println!("    ✓ Expected error: {e}"),
     }
 }
@@ -240,7 +252,7 @@ fn demo_update() {
         fields: vec![("bank_routing_number".to_string(), "021000089".to_string())],
     };
     match update_sep31_transaction(req) {
-        Ok(r)  => println!("  ✓ {} field(s) validated: {:?}", r.fields.len(), r.fields),
+        Ok(r) => println!("  ✓ {} field(s) validated: {:?}", r.fields.len(), r.fields),
         Err(e) => println!("  ✗ {e}"),
     }
 }
@@ -257,7 +269,7 @@ fn demo_callback() {
         callback_url: "https://my-sending-anchor.example.com/sep31/callback".to_string(),
     };
     match set_sep31_callback(valid) {
-        Ok(r)  => println!("  ✓ Callback registered: {}", r.callback_url),
+        Ok(r) => println!("  ✓ Callback registered: {}", r.callback_url),
         Err(e) => println!("  ✗ {e}"),
     }
 
@@ -266,7 +278,7 @@ fn demo_callback() {
         callback_url: "http://insecure.example.com/cb".to_string(),
     };
     match set_sep31_callback(insecure) {
-        Ok(_)  => println!("  ✗ Should have been rejected"),
+        Ok(_) => println!("  ✗ Should have been rejected"),
         Err(e) => println!("  ✓ HTTP callback correctly rejected: {e}"),
     }
 }
@@ -280,7 +292,7 @@ fn demo_http_dispatcher() {
     for &code in &[200u32, 403, 404, 408, 429, 500, 503, 302] {
         let res = handle_sep31_http_status(code, || Ok::<_, AnchorKitError>("ok"));
         match res {
-            Ok(v)  => println!("  HTTP {code} → Ok({v})"),
+            Ok(v) => println!("  HTTP {code} → Ok({v})"),
             Err(e) => println!("  HTTP {code} → Err({e})"),
         }
     }
@@ -293,18 +305,30 @@ fn demo_status_table() {
     println!(" Sep31TransactionStatus reference");
     sep();
     let statuses = [
-        "pending_sender", "pending_stellar",
-        "pending_customer_info_update", "pending_transaction_info_update",
-        "pending_receiver", "pending_external",
-        "completed", "refunded", "expired", "error", "future_unknown",
+        "pending_sender",
+        "pending_stellar",
+        "pending_customer_info_update",
+        "pending_transaction_info_update",
+        "pending_receiver",
+        "pending_external",
+        "completed",
+        "refunded",
+        "expired",
+        "error",
+        "future_unknown",
     ];
-    println!("  {:<40} {:>8}  {:>12}", "status", "terminal", "needs_action");
+    println!(
+        "  {:<40} {:>8}  {:>12}",
+        "status", "terminal", "needs_action"
+    );
     println!("  {}", "─".repeat(64));
     for s in statuses {
         let st = Sep31TransactionStatus::from_str(s);
         println!(
             "  {:<40} {:>8}  {:>12}",
-            st.as_str(), st.is_terminal(), st.requires_action()
+            st.as_str(),
+            st.is_terminal(),
+            st.requires_action()
         );
     }
 }

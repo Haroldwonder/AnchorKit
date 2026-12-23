@@ -83,6 +83,11 @@ name = "sep31_send"
 path = "examples/sep31_send_example.rs"
 required-features = ["std"]
 
+[[example]]
+name = "otel_http_collector"
+path = "examples/otel_http_collector.rs"
+required-features = ["otel"]
+
 [profile.release]
 opt-level = "z"
 overflow-checks = true

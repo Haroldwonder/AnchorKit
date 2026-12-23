@@ -12,7 +12,7 @@ network = "stellar-testnet"
 # KYC Provider
 [[attestors.registry]]
 name = "kyc-provider"
-address = "GBBD6A7KNZF5WNWQEPZP5DYJD2AYUTLXRB6VXJ4RCX4RTNPPQVNF3GQ"
+address = "GAFQWCYLBMFQWCYLBMFQWCYLBMFQWCYLBMFQWCYLBMFQWCYLBMFQWYPX"
 description = "Third-party KYC verification service"
 endpoint = "https://kyc-provider.example.com/verify"
 role = "kyc-issuer"
@@ -21,7 +21,7 @@ enabled = true
 # Bank Integration Service
 [[attestors.registry]]
 name = "bank-integration"
-address = "GB7ZTQBJ7XXJQ6JDLHYQXQX3JQXJ3JQXJ3JQXJ3JQXJ3JQXJ3JQXJZ"
+address = "GAGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYXH2"
 description = "Bank wire transfer confirmation"
 endpoint = "https://banking-api.example.com/transfers"
 role = "transfer-verifier"
@@ -30,7 +30,7 @@ enabled = true
 # Compliance Officer
 [[attestors.registry]]
 name = "compliance-officer"
-address = "GBCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZAB"
+address = "GAGQ2DINBUGQ2DINBUGQ2DINBUGQ2DINBUGQ2DINBUGQ2DINBUGQ3Y7Y"
 description = "Manual compliance review and approval"
 endpoint = "https://compliance-portal.example.com/approve"
 role = "compliance-approver"

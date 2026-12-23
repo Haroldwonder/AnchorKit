@@ -3,26 +3,32 @@
 //! Validates that anchor API responses contain all required fields before
 //! returning them to the SDK consumer. Throws [`Error::ValidationError`] on mismatch.
 
-
 extern crate alloc;
 
 use crate::errors::Error;
-use crate::types::{DepositResponse, WithdrawalResponse, TransactionStatus};
+use crate::types::{DepositResponse, TransactionStatus, WithdrawalResponse};
 
 /// A validated quote response.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct QuoteResponse {
+    /// Quote identifier.
     pub id: alloc::string::String,
+    /// Quote status string as returned by the anchor.
     pub status: alloc::string::String,
+    /// Quoted amount in the smallest unit of `asset`.
     pub amount: u64,
+    /// Asset code the quote applies to.
     pub asset: alloc::string::String,
+    /// Fee in the smallest unit of `asset`.
     pub fee: u64,
 }
 
 /// A validated anchor info response.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AnchorInfoResponse {
+    /// Anchor display name.
     pub name: alloc::string::String,
+    /// Asset codes the anchor supports.
     pub supported_assets: alloc::vec::Vec<alloc::string::String>,
 }
 
@@ -172,27 +178,60 @@ mod tests {
 
     #[test]
     fn test_valid_deposit_response() {
-        let result = validate_deposit_response("dep_123", "pending", Some("GDEPOSIT..."), None, None, Some(9999), 1000);
+        let result = validate_deposit_response(
+            "dep_123",
+            "pending",
+            Some("GDEPOSIT..."),
+            None,
+            None,
+            Some(9999),
+            1000,
+        );
         assert!(result.is_ok());
         let r = result.unwrap();
         assert_eq!(r.transaction_id, "dep_123");
         assert_eq!(r.status, TransactionStatus::Pending);
-        assert_eq!(r.deposit_address, Some(alloc::string::String::from("GDEPOSIT...")));
+        assert_eq!(
+            r.deposit_address,
+            Some(alloc::string::String::from("GDEPOSIT..."))
+        );
         assert_eq!(r.expires_at, Some(9999));
     }
 
     #[test]
     fn test_deposit_missing_transaction_id() {
-        let result = validate_deposit_response("", "pending", Some("GDEPOSIT..."), None, None, Some(9999), 1000);
+        let result = validate_deposit_response(
+            "",
+            "pending",
+            Some("GDEPOSIT..."),
+            None,
+            None,
+            Some(9999),
+            1000,
+        );
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err().code, crate::errors::ErrorCode::ValidationError);
+        assert_eq!(
+            result.unwrap_err().code,
+            crate::errors::ErrorCode::ValidationError
+        );
     }
 
     #[test]
     fn test_deposit_missing_status() {
-        let result = validate_deposit_response("dep_123", "", Some("GDEPOSIT..."), None, None, Some(9999), 1000);
+        let result = validate_deposit_response(
+            "dep_123",
+            "",
+            Some("GDEPOSIT..."),
+            None,
+            None,
+            Some(9999),
+            1000,
+        );
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err().code, crate::errors::ErrorCode::ValidationError);
+        assert_eq!(
+            result.unwrap_err().code,
+            crate::errors::ErrorCode::ValidationError
+        );
     }
 
     #[test]
@@ -215,7 +254,13 @@ mod tests {
     #[test]
     fn test_deposit_with_only_instructions_validates() {
         let result = validate_deposit_response(
-            "dep_123", "pending", None, None, Some("bank: Example Bank"), None, 1000,
+            "dep_123",
+            "pending",
+            None,
+            None,
+            Some("bank: Example Bank"),
+            None,
+            1000,
         );
         assert!(result.is_ok());
         assert!(result.unwrap().extra_info.is_some());
@@ -224,7 +269,13 @@ mod tests {
     #[test]
     fn test_bank_deposit_with_expired_expires_at_rejected() {
         let result = validate_deposit_response(
-            "dep_123", "pending", None, Some("wire"), None, Some(500), 1000,
+            "dep_123",
+            "pending",
+            None,
+            Some("wire"),
+            None,
+            Some(500),
+            1000,
         );
         let err = result.unwrap_err();
         assert_eq!(err.code, crate::errors::ErrorCode::ValidationError);
@@ -233,15 +284,27 @@ mod tests {
 
     #[test]
     fn test_deposit_missing_deposit_address() {
-        let result = validate_deposit_response("dep_123", "pending", Some(""), None, None, Some(9999), 1000);
+        let result =
+            validate_deposit_response("dep_123", "pending", Some(""), None, None, Some(9999), 1000);
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err().code, crate::errors::ErrorCode::ValidationError);
+        assert_eq!(
+            result.unwrap_err().code,
+            crate::errors::ErrorCode::ValidationError
+        );
     }
 
     #[test]
     fn test_deposit_zero_expires_at_fails() {
         // expires_at = 0 is always in the past — must be rejected
-        let result = validate_deposit_response("dep_123", "pending", Some("GDEPOSIT..."), None, None, Some(0), 1000);
+        let result = validate_deposit_response(
+            "dep_123",
+            "pending",
+            Some("GDEPOSIT..."),
+            None,
+            None,
+            Some(0),
+            1000,
+        );
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert_eq!(err.code, crate::errors::ErrorCode::ValidationError);
@@ -251,7 +314,15 @@ mod tests {
     #[test]
     fn test_deposit_past_expires_at_fails() {
         // expires_at in the past relative to current_time
-        let result = validate_deposit_response("dep_123", "pending", Some("GDEPOSIT..."), None, None, Some(500), 1000);
+        let result = validate_deposit_response(
+            "dep_123",
+            "pending",
+            Some("GDEPOSIT..."),
+            None,
+            None,
+            Some(500),
+            1000,
+        );
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert_eq!(err.code, crate::errors::ErrorCode::ValidationError);
@@ -261,7 +332,15 @@ mod tests {
     #[test]
     fn test_deposit_expires_at_equal_to_current_time_fails() {
         // expires_at == current_time is not strictly in the future
-        let result = validate_deposit_response("dep_123", "pending", Some("GDEPOSIT..."), None, None, Some(1000), 1000);
+        let result = validate_deposit_response(
+            "dep_123",
+            "pending",
+            Some("GDEPOSIT..."),
+            None,
+            None,
+            Some(1000),
+            1000,
+        );
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert_eq!(err.code, crate::errors::ErrorCode::ValidationError);
@@ -270,7 +349,15 @@ mod tests {
 
     #[test]
     fn test_deposit_future_expires_at_passes() {
-        let result = validate_deposit_response("dep_123", "pending", Some("GDEPOSIT..."), None, None, Some(2000), 1000);
+        let result = validate_deposit_response(
+            "dep_123",
+            "pending",
+            Some("GDEPOSIT..."),
+            None,
+            None,
+            Some(2000),
+            1000,
+        );
         assert!(result.is_ok());
     }
 
@@ -282,7 +369,10 @@ mod tests {
         assert!(result.is_ok());
         let r = result.unwrap();
         assert_eq!(r.transaction_id, "wd_456");
-        assert_eq!(r.status, TransactionStatus::Unknown(alloc::string::String::from("processing")));
+        assert_eq!(
+            r.status,
+            TransactionStatus::Unknown(alloc::string::String::from("processing"))
+        );
         assert_eq!(r.estimated_completion, Some(2000));
     }
 
@@ -290,14 +380,20 @@ mod tests {
     fn test_withdraw_missing_transaction_id() {
         let result = validate_withdraw_response("", "processing", 2000);
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err().code, crate::errors::ErrorCode::ValidationError);
+        assert_eq!(
+            result.unwrap_err().code,
+            crate::errors::ErrorCode::ValidationError
+        );
     }
 
     #[test]
     fn test_withdraw_missing_status() {
         let result = validate_withdraw_response("wd_456", "", 2000);
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err().code, crate::errors::ErrorCode::ValidationError);
+        assert_eq!(
+            result.unwrap_err().code,
+            crate::errors::ErrorCode::ValidationError
+        );
     }
 
     // --- validate_quote_response ---
@@ -318,21 +414,30 @@ mod tests {
     fn test_quote_missing_id() {
         let result = validate_quote_response("", "quoted", 100_0000000, "USDC", 500000);
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err().code, crate::errors::ErrorCode::ValidationError);
+        assert_eq!(
+            result.unwrap_err().code,
+            crate::errors::ErrorCode::ValidationError
+        );
     }
 
     #[test]
     fn test_quote_missing_status() {
         let result = validate_quote_response("quote_789", "", 100_0000000, "USDC", 500000);
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err().code, crate::errors::ErrorCode::ValidationError);
+        assert_eq!(
+            result.unwrap_err().code,
+            crate::errors::ErrorCode::ValidationError
+        );
     }
 
     #[test]
     fn test_quote_missing_asset() {
         let result = validate_quote_response("quote_789", "quoted", 100_0000000, "", 500000);
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err().code, crate::errors::ErrorCode::ValidationError);
+        assert_eq!(
+            result.unwrap_err().code,
+            crate::errors::ErrorCode::ValidationError
+        );
     }
 
     #[test]
@@ -342,7 +447,11 @@ mod tests {
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert_eq!(err.code, crate::errors::ErrorCode::ValidationError);
-        assert!(err.context.as_deref().unwrap_or("").contains("amount must be greater than zero"));
+        assert!(err
+            .context
+            .as_deref()
+            .unwrap_or("")
+            .contains("amount must be greater than zero"));
     }
 
     #[test]
@@ -358,7 +467,11 @@ mod tests {
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert_eq!(err.code, crate::errors::ErrorCode::ValidationError);
-        assert!(err.context.as_deref().unwrap_or("").contains("fee must not exceed amount"));
+        assert!(err
+            .context
+            .as_deref()
+            .unwrap_or("")
+            .contains("fee must not exceed amount"));
     }
 
     // --- validate_anchor_info_response ---
@@ -381,14 +494,20 @@ mod tests {
         let assets = alloc::vec![alloc::string::String::from("USDC")];
         let result = validate_anchor_info_response("", assets);
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err().code, crate::errors::ErrorCode::ValidationError);
+        assert_eq!(
+            result.unwrap_err().code,
+            crate::errors::ErrorCode::ValidationError
+        );
     }
 
     #[test]
     fn test_anchor_info_empty_assets() {
         let result = validate_anchor_info_response("MyAnchor", alloc::vec![]);
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err().code, crate::errors::ErrorCode::ValidationError);
+        assert_eq!(
+            result.unwrap_err().code,
+            crate::errors::ErrorCode::ValidationError
+        );
     }
 
     // --- Issue #1048: validate_withdraw_response time validation ---
@@ -410,7 +529,7 @@ mod tests {
         // Issue #1048: estimated_completion in the past should be rejected
         // validate_deposit_response rejects expires_at <= current_time
         // validate_withdraw_response should do the same with estimated_completion and current_time
-        let current_time = 5000u64;
+        let _current_time = 5000u64;
         let past_completion = 3000u64;
         let result = validate_withdraw_response("wd_123", "pending", past_completion);
         // When fixed with current_time parameter: should fail
@@ -425,7 +544,10 @@ mod tests {
         let result = validate_withdraw_response("wd_123", "pending", 9999);
         // Currently passes (no validation)
         // After fix: must continue to pass for valid future times
-        assert!(result.is_ok(), "Valid withdrawal with future completion should pass");
+        assert!(
+            result.is_ok(),
+            "Valid withdrawal with future completion should pass"
+        );
     }
 
     #[test]
@@ -462,7 +584,8 @@ mod tests {
         // Simulates SDK consumer handling the error gracefully
         let result = validate_deposit_response("", "", Some(""), None, None, Some(0), 1000);
         match result {
-            Err(e) if e.code == crate::errors::ErrorCode::ValidationError => { /* handled, no crash */ }
+            Err(e) if e.code == crate::errors::ErrorCode::ValidationError => { /* handled, no crash */
+            }
             _ => panic!("Expected ValidationError"),
         }
     }

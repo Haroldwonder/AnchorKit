@@ -3,7 +3,7 @@
 //! This example shows how to use the domain validator utility
 //! to validate anchor domain URLs before making requests.
 
-use anchorkit::{validate_anchor_domain, Error};
+use anchorkit::validate_anchor_domain;
 
 fn main() {
     println!("=== Anchor Domain Validation Examples ===\n");

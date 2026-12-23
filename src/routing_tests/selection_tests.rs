@@ -1,6 +1,7 @@
 use soroban_sdk::{
+    symbol_short,
     testutils::{Address as _, Events},
-    Address, String, Symbol, Vec, symbol_short,
+    Address, String, Symbol, Vec,
 };
 
 use crate::events::RoutingDecisionEvent;
@@ -26,13 +27,21 @@ fn test_select_lowest_fee_anchor() {
         &anchor1,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &50u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &50u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
     client.submit_quote(
         &anchor2,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &20u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &20u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     let q1 = client.get_quote(&anchor1, &1u64).unwrap();
@@ -54,21 +63,45 @@ fn test_fastest_settlement_strategy() {
     let anchor1 = Address::generate(&env);
     let anchor2 = Address::generate(&env);
     register_anchor(&env, &client, &anchor1);
-    client.set_anchor_metadata(&anchor1, &8000u32, &600u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
+    client.set_anchor_metadata(
+        &anchor1,
+        &8000u32,
+        &600u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
     client.submit_quote(
         &anchor1,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &25u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &25u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     register_anchor(&env, &client, &anchor2);
-    client.set_anchor_metadata(&anchor2, &8000u32, &200u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
+    client.set_anchor_metadata(
+        &anchor2,
+        &8000u32,
+        &200u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
     client.submit_quote(
         &anchor2,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &25u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &25u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     let mut strategy = Vec::new(&env);
@@ -98,22 +131,46 @@ fn test_filter_by_reputation() {
     let anchor2 = Address::generate(&env);
     register_anchor(&env, &client, &anchor1);
     // anchor1: reputation 3000 — below the threshold we will set
-    client.set_anchor_metadata(&anchor1, &3000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
+    client.set_anchor_metadata(
+        &anchor1,
+        &3000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
     client.submit_quote(
         &anchor1,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &9900u64, &20u32, &100u64, &100000u64, &1_003_600u64,
+        &9900u64,
+        &20u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     register_anchor(&env, &client, &anchor2);
     // anchor2: reputation 8000 — above the threshold
-    client.set_anchor_metadata(&anchor2, &8000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
+    client.set_anchor_metadata(
+        &anchor2,
+        &8000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
     client.submit_quote(
         &anchor2,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &25u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &25u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     let mut strategy = Vec::new(&env);
@@ -146,12 +203,24 @@ fn test_filter_by_reputation_mixed_scores() {
 
     for (anchor, rep) in [(&low, 1000u32), (&mid, 5000u32), (&high, 9000u32)] {
         register_anchor(&env, &client, anchor);
-        client.set_anchor_metadata(anchor, &rep, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
+        client.set_anchor_metadata(
+            anchor,
+            &rep,
+            &300u64,
+            &7500u32,
+            &9900u32,
+            &1_000_000u64,
+            &None::<soroban_sdk::String>,
+        );
         client.submit_quote(
             anchor,
             &String::from_str(&env, "USD"),
             &String::from_str(&env, "USDC"),
-            &10000u64, &20u32, &100u64, &100000u64, &1_003_600u64,
+            &10000u64,
+            &20u32,
+            &100u64,
+            &100000u64,
+            &1_003_600u64,
         );
     }
 
@@ -185,12 +254,24 @@ fn test_min_reputation_zero_includes_all() {
     let anchor = Address::generate(&env);
     register_anchor(&env, &client, &anchor);
     // reputation_score = 0 (minimum possible)
-    client.set_anchor_metadata(&anchor, &0u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
+    client.set_anchor_metadata(
+        &anchor,
+        &0u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
     client.submit_quote(
         &anchor,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &20u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &20u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     let mut strategy = Vec::new(&env);
@@ -224,28 +305,64 @@ fn test_select_best_quote_from_multiple_anchors() {
     register_anchor(&env, &client, &anchor3);
 
     // Explicit metadata so all three anchors participate in routing
-    client.set_anchor_metadata(&anchor1, &8000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
-    client.set_anchor_metadata(&anchor2, &8000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
-    client.set_anchor_metadata(&anchor3, &8000u32, &300u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
+    client.set_anchor_metadata(
+        &anchor1,
+        &8000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
+    client.set_anchor_metadata(
+        &anchor2,
+        &8000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
+    client.set_anchor_metadata(
+        &anchor3,
+        &8000u32,
+        &300u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
 
     // Fees: anchor1=50, anchor2=25, anchor3=30 — all distinct, so winner is deterministic
     client.submit_quote(
         &anchor1,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10100u64, &50u32, &100u64, &100000u64, &1_003_600u64,
+        &10100u64,
+        &50u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
     client.submit_quote(
         &anchor2,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &25u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &25u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
     client.submit_quote(
         &anchor3,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10050u64, &30u32, &100u64, &100000u64, &1_003_600u64,
+        &10050u64,
+        &30u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     let mut strategy = Vec::new(&env);
@@ -279,12 +396,24 @@ fn test_balanced_strategy() {
     //   score = 4630
     let anchor_a = Address::generate(&env);
     register_anchor(&env, &client, &anchor_a);
-    client.set_anchor_metadata(&anchor_a, &2000u32, &1000u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
+    client.set_anchor_metadata(
+        &anchor_a,
+        &2000u32,
+        &1000u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
     client.submit_quote(
         &anchor_a,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &10u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &10u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     // Anchor B: high fee (50), fast (100s), high reputation (9000)
@@ -294,12 +423,24 @@ fn test_balanced_strategy() {
     //   score = 3800
     let anchor_b = Address::generate(&env);
     register_anchor(&env, &client, &anchor_b);
-    client.set_anchor_metadata(&anchor_b, &9000u32, &100u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
+    client.set_anchor_metadata(
+        &anchor_b,
+        &9000u32,
+        &100u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
     client.submit_quote(
         &anchor_b,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &50u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &50u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     // Anchor C: medium fee (20), medium speed (200s), medium reputation (6000)
@@ -309,12 +450,24 @@ fn test_balanced_strategy() {
     //   score = 3950
     let anchor_c = Address::generate(&env);
     register_anchor(&env, &client, &anchor_c);
-    client.set_anchor_metadata(&anchor_c, &6000u32, &200u64, &7500u32, &9900u32, &1_000_000u64, &None::<soroban_sdk::String>);
+    client.set_anchor_metadata(
+        &anchor_c,
+        &6000u32,
+        &200u64,
+        &7500u32,
+        &9900u32,
+        &1_000_000u64,
+        &None::<soroban_sdk::String>,
+    );
     client.submit_quote(
         &anchor_c,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &20u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &20u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     let mut strategy = Vec::new(&env);
@@ -347,7 +500,11 @@ fn test_route_transaction_emits_routing_decision_event() {
         &anchor,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &25u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &25u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     let mut strategy = Vec::new(&env);
@@ -523,7 +680,11 @@ fn test_dry_run_returns_same_anchor_as_route_transaction() {
     submit_standard_quote(&env, &client, &anchor2, 20);
 
     let options = make_lowest_fee_options(&env);
-    let dry_run_anchor = client.route_transaction_dry_run(&options).get(0).unwrap().anchor;
+    let dry_run_anchor = client
+        .route_transaction_dry_run(&options)
+        .get(0)
+        .unwrap()
+        .anchor;
     let routed = client.route_transaction(&options);
 
     assert_eq!(dry_run_anchor, anchor2);
@@ -542,12 +703,17 @@ fn test_dry_run_emits_no_routing_decision_event() {
     submit_standard_quote(&env, &client, &anchor, 25);
 
     let options = make_lowest_fee_options(&env);
-    let events_before = env.events().all().len();
-    let dry_run_anchor = client.route_transaction_dry_run(&options).get(0).unwrap().anchor;
-    let events_after = env.events().all().len();
+    let dry_run_anchor = client
+        .route_transaction_dry_run(&options)
+        .get(0)
+        .unwrap()
+        .anchor;
+    // SDK 26 clears the event buffer at the start of every invocation, so read
+    // it right after the dry run: no RoutingDecisionEvent may be emitted.
+    let events_after_dry_run = env.events().all().events().len();
 
     assert_eq!(dry_run_anchor, anchor);
-    assert_eq!(events_before, events_after);
+    assert_eq!(events_after_dry_run, 0);
 }
 
 #[test]
@@ -577,7 +743,11 @@ fn test_dry_run_respects_jurisdiction_filter() {
         fallback_chain: Vec::new(&env),
     };
 
-    let dry_run_anchor = client.route_transaction_dry_run(&options).get(0).unwrap().anchor;
+    let dry_run_anchor = client
+        .route_transaction_dry_run(&options)
+        .get(0)
+        .unwrap()
+        .anchor;
     assert_eq!(dry_run_anchor, eu_anchor);
 }
 
@@ -592,11 +762,15 @@ fn test_dry_run_does_not_change_route_transaction_events() {
     submit_standard_quote(&env, &client, &anchor, 25);
 
     let options = make_lowest_fee_options(&env);
-    let _ = client.route_transaction_dry_run(&options).get(0).unwrap().anchor;
+    let _ = client
+        .route_transaction_dry_run(&options)
+        .get(0)
+        .unwrap()
+        .anchor;
 
-    let events_before = env.events().all().len();
+    let events_before = env.events().all().events().len();
     let routed = client.route_transaction(&options);
-    let events_after = env.events().all().len();
+    let events_after = env.events().all().events().len();
 
     assert_eq!(routed.anchor, anchor);
     assert_eq!(events_after, events_before + 1);
@@ -638,22 +812,43 @@ fn test_lowest_total_cost_differs_from_lowest_fee_for_small_amounts() {
     let low_percentage = Address::generate(&env);
     register_anchor(&env, &client, &high_percentage);
     register_anchor(&env, &client, &low_percentage);
-    submit_standard_quote(&env, &client, &high_percentage, 10); // 10 bps, no fixed fee
-    submit_standard_quote(&env, &client, &low_percentage, 5);   // 5 bps + 100 fixed
+    // Quotes must cover the large amount used below, so submit them directly
+    // with a wider maximum instead of the 100_000-capped standard helper.
+    for (anchor, fee) in [(&high_percentage, 10u32), (&low_percentage, 5u32)] {
+        client.submit_quote(
+            anchor,
+            &String::from_str(&env, "USD"),
+            &String::from_str(&env, "USDC"),
+            &10000u64,
+            &fee,
+            &100u64,
+            &10_000_000u64,
+            &1_003_600u64,
+        );
+    }
     cache_asset_fixed_fee(&env, &client, &high_percentage, 0);
     cache_asset_fixed_fee(&env, &client, &low_percentage, 100);
 
     // LowestFee only compares bps and picks the low-percentage anchor.
     let fee_options = strategy_options(&env, "LowestFee", 5_000);
-    assert_eq!(client.route_transaction(&fee_options).anchor, low_percentage);
+    assert_eq!(
+        client.route_transaction(&fee_options).anchor,
+        low_percentage
+    );
 
     // Including the fixed fee reverses the decision for a small amount.
     let total_options = strategy_options(&env, "LowestTotalCost", 5_000);
-    assert_eq!(client.route_transaction(&total_options).anchor, high_percentage);
+    assert_eq!(
+        client.route_transaction(&total_options).anchor,
+        high_percentage
+    );
 
     // For large amounts the percentage dominates and LowestTotalCost agrees.
     let large_options = strategy_options(&env, "LowestTotalCost", 1_000_000);
-    assert_eq!(client.route_transaction(&large_options).anchor, low_percentage);
+    assert_eq!(
+        client.route_transaction(&large_options).anchor,
+        low_percentage
+    );
     let fee_large = strategy_options(&env, "LowestFee", 1_000_000);
     assert_eq!(client.route_transaction(&fee_large).anchor, low_percentage);
 }
@@ -672,12 +867,17 @@ fn test_route_candidates_returns_ranked_list_with_exclusion_reasons() {
     submit_standard_quote(&env, &client, &best, 10);
     submit_standard_quote(&env, &client, &worse, 50);
     submit_standard_quote(&env, &client, &inactive, 1);
-    client.update_health_status(&inactive, &200u64, &2u32, &5000u32);
+    // Deactivate `inactive` through the failure threshold so it is excluded.
+    client.set_health_failure_threshold(&2u32);
+    client.update_health_status(&inactive, &200u64, &2u32, &50u32);
 
     let candidates = client.route_candidates(&strategy_options(&env, "LowestFee", 5_000));
     assert_eq!(candidates.len(), 3);
     assert_eq!(candidates.get(0).unwrap().anchor, best);
-    assert_eq!(candidates.get(0).unwrap().reason, String::from_str(&env, "Eligible"));
+    assert_eq!(
+        candidates.get(0).unwrap().reason,
+        String::from_str(&env, "Eligible")
+    );
     assert_eq!(candidates.get(1).unwrap().anchor, worse);
     assert!(candidates.get(0).unwrap().score > candidates.get(1).unwrap().score);
     let last = candidates.get(2).unwrap();

@@ -12,7 +12,10 @@ fn path(rel: &str) -> String {
 
 #[test]
 fn shipped_configs_validate_cleanly() {
-    let out = cli().args(["validate", &path("configs")]).assert().success();
+    let out = cli()
+        .args(["validate", &path("configs")])
+        .assert()
+        .success();
     let stdout = String::from_utf8_lossy(&out.get_output().stdout).to_string();
     assert!(!stdout.contains('✖'), "unexpected failure output: {stdout}");
 }
@@ -21,24 +24,40 @@ fn shipped_configs_validate_cleanly() {
 fn invalid_fixtures_fail_with_message() {
     for name in ["test-invalid.json", "test-validation-errors.json"] {
         let out = cli()
-            .args(["validate", &path(&format!("tests/fixtures/invalid_configs/{name}"))])
+            .args([
+                "validate",
+                &path(&format!("tests/fixtures/invalid_configs/{name}")),
+            ])
             .assert()
             .failure();
         let stdout = String::from_utf8_lossy(&out.get_output().stdout).to_string();
         assert!(stdout.contains("invalid configuration"), "{name}: {stdout}");
-        assert!(stdout.contains("  • "), "{name}: no error detail: {stdout}");
+        // Plain output (piped stdout) renders the bullet as '-'.
+        assert!(
+            stdout.contains("  • ") || stdout.contains("  - "),
+            "{name}: no error detail: {stdout}"
+        );
     }
 }
 
 #[test]
 fn json_and_toml_results_match() {
     for name in ["fiat-on-off-ramp", "remittance-anchor", "stablecoin-issuer"] {
-        cli().args(["validate", &path(&format!("configs/{name}.json"))]).assert().success();
-        cli().args(["validate", &path(&format!("configs/{name}.toml"))]).assert().success();
+        cli()
+            .args(["validate", &path(&format!("configs/{name}.json"))])
+            .assert()
+            .success();
+        cli()
+            .args(["validate", &path(&format!("configs/{name}.toml"))])
+            .assert()
+            .success();
     }
 }
 
 #[test]
 fn missing_path_fails() {
-    cli().args(["validate", &path("configs/does-not-exist.json")]).assert().failure();
+    cli()
+        .args(["validate", &path("configs/does-not-exist.json")])
+        .assert()
+        .failure();
 }

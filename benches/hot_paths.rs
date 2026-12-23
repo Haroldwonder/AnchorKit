@@ -37,7 +37,7 @@ use soroban_sdk::{
 fn set_ledger(env: &Env, timestamp: u64) {
     env.ledger().set(LedgerInfo {
         timestamp,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 0,
         network_id: Default::default(),
         base_reserve: 0,
@@ -54,11 +54,11 @@ fn make_env() -> Env {
     env
 }
 
-fn setup_contract(env: &Env) -> AnchorKitContractClient {
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(env, &contract_id);
+fn setup_contract<'a>(env: &'a Env) -> AnchorKitContractClient<'a> {
     let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
     client
 }
 
@@ -112,7 +112,10 @@ fn sign_attestation(
     // Mirrors the contract's `attestation_signing_digest`; see docs/test_vectors.md.
     let digest = env.as_contract(contract_id, || {
         let mut msg = Bytes::from_slice(env, b"anchorkit-attest-v1");
-        msg.append(&Bytes::from_array(env, &env.ledger().network_id().to_array()));
+        msg.append(&Bytes::from_array(
+            env,
+            &env.ledger().network_id().to_array(),
+        ));
         msg.append(&env.current_contract_address().to_xdr(env));
         msg.append(&issuer.clone().to_xdr(env));
         msg.append(&subject.clone().to_xdr(env));
@@ -151,7 +154,15 @@ fn bench_submit_attestation(c: &mut Criterion) {
                 let mut hash = [0u8; 32];
                 hash[..8].copy_from_slice(&counter.to_be_bytes());
                 let payload_hash = Bytes::from_slice(&env, &hash);
-                let signature = sign_attestation(&env, &signing_key, &client.address, &attestor, &subject, timestamp, &payload_hash);
+                let signature = sign_attestation(
+                    &env,
+                    &signing_key,
+                    &client.address,
+                    &attestor,
+                    &subject,
+                    timestamp,
+                    &payload_hash,
+                );
                 (payload_hash, signature)
             },
             |(payload_hash, signature)| {
@@ -161,7 +172,6 @@ fn bench_submit_attestation(c: &mut Criterion) {
                     &timestamp,
                     &payload_hash,
                     &signature,
-                    &None,
                 );
             },
             BatchSize::SmallInput,
@@ -282,7 +292,12 @@ fn bench_route_transaction_pair_index(c: &mut Criterion) {
             services.push_back(3u32);
             client.configure_services(&anchor, &services);
             client.set_anchor_metadata(
-                &anchor, &8000u32, &300u64, &7500u32, &9900u32, &1_000_000u64,
+                &anchor,
+                &8000u32,
+                &300u64,
+                &7500u32,
+                &9900u32,
+                &1_000_000u64,
                 &None::<SorobanString>,
             );
             let base = if i == 0 { "USD" } else { "EUR" };
@@ -290,7 +305,11 @@ fn bench_route_transaction_pair_index(c: &mut Criterion) {
                 &anchor,
                 &SorobanString::from_str(&env, base),
                 &SorobanString::from_str(&env, "USDC"),
-                &10_000u64, &20u32, &100u64, &100_000u64, &1_003_600u64,
+                &10_000u64,
+                &20u32,
+                &100u64,
+                &100_000u64,
+                &1_003_600u64,
             );
         }
 

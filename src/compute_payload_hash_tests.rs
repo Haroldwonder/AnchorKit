@@ -4,18 +4,16 @@
 //! Canonical layout (see `deterministic_hash::compute_payload_hash`):
 //! `subject XDR bytes || timestamp (8-byte BE) || data bytes`, hashed with SHA-256.
 
-use soroban_sdk::{
-    testutils::Address as _,
-    xdr::ToXdr,
-    Address, Bytes, BytesN, Env,
-};
+use soroban_sdk::{testutils::Address as _, xdr::ToXdr, Address, Bytes, BytesN, Env};
 
 use crate::contract::{AnchorKitContract, AnchorKitContractClient};
 use crate::deterministic_hash::compute_payload_hash;
 
 fn setup() -> (Env, AnchorKitContractClient<'static>) {
     let env = Env::default();
-    let contract_id = env.register_contract(None, AnchorKitContract);
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let contract_id = env.register(AnchorKitContract, (admin,));
     let client = AnchorKitContractClient::new(&env, &contract_id);
     (env, client)
 }

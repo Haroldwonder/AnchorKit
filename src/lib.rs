@@ -1,3 +1,9 @@
+//! AnchorKit: a Soroban attestation ledger plus off-chain anchor (SEP) helpers.
+//!
+//! The on-chain contract records attestations, manages attestors and enforces
+//! SEP-10 JWT checks, rate limits and admin controls. The off-chain SDK layer
+//! talks to Stellar anchors over SEP-6/12/31/38 with typed responses,
+//! validation, retry/backoff and transaction-state tracking.
 #![no_std]
 #![warn(missing_docs)]
 
@@ -98,7 +104,7 @@ pub use errors::{AnchorKitError, ErrorCode};
 pub use errors::Error;
 
 /// Per-attestor rate limiter with sliding-window counters.
-pub use rate_limiter::{RateLimiter, RateLimitConfig, RateLimitState, RateLimitStatus};
+pub use rate_limiter::{RateLimitConfig, RateLimitState, RateLimitStatus, RateLimiter};
 
 /// Validators for anchor API responses.
 pub use response_validator::{
@@ -107,7 +113,7 @@ pub use response_validator::{
 };
 
 /// Retry-with-backoff helpers for transient anchor API failures.
-pub use retry::{retry_with_backoff, is_retryable, RetryConfig, RetryErrorCode};
+pub use retry::{is_retryable, retry_with_backoff, RetryConfig, RetryErrorCode};
 
 /// Deterministic payload hashing for attestation signatures.
 pub use deterministic_hash::{compute_payload_hash, verify_payload_hash};
@@ -115,45 +121,71 @@ pub use deterministic_hash::{compute_payload_hash, verify_payload_hash};
 /// Stellar.toml / SEP-1 domain validation.
 pub use domain_validator::validate_anchor_domain;
 
-/// SEP-6 deposit/withdrawal exchange helpers.
-#[cfg(feature = "std")]
-pub use sep6::{
-    fetch_transaction_status, initiate_deposit, initiate_withdrawal, withdraw_exchange,
-    deposit_exchange, validate_amount, get_fee_estimate, get_transactions,
-    signing_key_bytes, RawDepositResponse, RawTransactionResponse, RawWithdrawalResponse, RawWithdrawExchangeResponse,
-    TransactionKind, TransactionStatusResponse, RawDepositExchangeRequest, DepositExchangeResponse,
-    AssetLimits, AnchorFeeData, FeeEstimate, FeeOperation, FeeSchedule, TransactionFilters,
-    RawSep6InfoResponse, RawSep6AssetEntry, RawSep6DepositInfo, RawSep6WithdrawInfo, RawSep6Field,
-    Sep6InfoResponse, Sep6AssetInfo, Sep6Field, Sep6OperationFields,
-};
-#[cfg(feature = "std")]
-pub use sep38::{
-    get_sep38_info, get_sep38_prices, get_sep38_price, post_sep38_quote,
-    sep38_quote_to_contract_quote, handle_sep38_http_status,
-    RawSep38InfoResponse, RawSep38Asset, RawDeliveryMethod,
-    RawSep38PricesResponse, RawSep38Price,
-    RawSep38PriceResponse, RawSep38Fee, RawFeeDetail,
-    RawSep38QuoteResponse,
-    Sep38InfoResponse, Sep38Asset, Sep38DeliveryMethod,
-    Sep38PricesResponse, Sep38Price,
-    Sep38PriceResponse, Sep38Fee, Sep38FeeDetail,
-    Sep38QuoteResponse,
-};
-#[cfg(feature = "std")]
-pub use sep31::{
-    get_sep31_info, initiate_sep31_transaction, get_sep31_transaction,
-    update_sep31_transaction, set_sep31_callback, handle_sep31_http_status,
-    RawSep31InfoResponse, RawSep31Asset, RawSep31Field,
-    RawSep31TransactionRequest, RawSep31TransactionResponse,
-    RawSep31TransactionStatusResponse, RawSep31UpdateRequest, RawSep31CallbackRequest,
-    Sep31InfoResponse, Sep31Asset, Sep31Field,
-    Sep31TransactionResponse, Sep31TransactionStatusResponse,
-    Sep31TransactionStatus,
-};
 #[cfg(feature = "std")]
 pub use sep12::{
     CustomerField, CustomerResponse, CustomerStatus, MockSep12Transport, RawCustomerResponse,
     Sep10Auth, Sep12Client, Sep12Request, Sep12Response, Sep12Transport,
+};
+#[cfg(feature = "std")]
+pub use sep31::{
+    get_sep31_info, get_sep31_transaction, handle_sep31_http_status, initiate_sep31_transaction,
+    set_sep31_callback, update_sep31_transaction, RawSep31Asset, RawSep31CallbackRequest,
+    RawSep31Field, RawSep31InfoResponse, RawSep31TransactionRequest, RawSep31TransactionResponse,
+    RawSep31TransactionStatusResponse, RawSep31UpdateRequest, Sep31Asset, Sep31Field,
+    Sep31InfoResponse, Sep31TransactionResponse, Sep31TransactionStatus,
+    Sep31TransactionStatusResponse,
+};
+#[cfg(feature = "std")]
+pub use sep38::{
+    get_sep38_info, get_sep38_price, get_sep38_prices, handle_sep38_http_status, post_sep38_quote,
+    sep38_quote_to_contract_quote, RawDeliveryMethod, RawFeeDetail, RawSep38Asset, RawSep38Fee,
+    RawSep38InfoResponse, RawSep38Price, RawSep38PriceResponse, RawSep38PricesResponse,
+    RawSep38QuoteResponse, Sep38Asset, Sep38DeliveryMethod, Sep38Fee, Sep38FeeDetail,
+    Sep38InfoResponse, Sep38Price, Sep38PriceResponse, Sep38PricesResponse, Sep38QuoteResponse,
+};
+/// SEP-6 deposit/withdrawal exchange helpers.
+#[cfg(feature = "std")]
+pub use sep6::{
+    deposit_exchange,
+    fetch_transaction_status,
+    get_fee_estimate,
+    get_transaction_status,
+    get_transactions,
+    initiate_deposit,
+    initiate_withdrawal,
+    list_transactions,
+    signing_key_bytes,
+    validate_amount,
+    withdraw_exchange,
+    AnchorFeeData,
+    AssetLimits,
+    DepositExchangeResponse,
+    DepositResponse as Sep6DepositResponse,
+    FeeEstimate,
+    FeeOperation,
+    FeeSchedule,
+    RawDepositExchangeRequest,
+    RawDepositResponse,
+    RawSep6AssetEntry,
+    RawSep6DepositInfo,
+    RawSep6Field,
+    RawSep6InfoResponse,
+    RawSep6WithdrawInfo,
+    RawTransactionListRequest,
+    RawTransactionResponse,
+    RawWithdrawExchangeResponse,
+    RawWithdrawalResponse,
+    Sep6AssetInfo,
+    Sep6Field,
+    Sep6InfoResponse,
+    Sep6OperationFields,
+    TransactionFilters,
+    TransactionKind,
+    // SEP-6 responses use their own status enum (includes anchor-specific
+    // states such as `PendingStellar`), so expose it under a distinct name
+    // instead of clashing with the canonical `types::TransactionStatus`.
+    TransactionStatus as Sep6TransactionStatus,
+    TransactionStatusResponse,
 };
 
 /// Anchor transport trait, its request/response types and the mock transport.
@@ -173,18 +205,18 @@ pub use webhook::{verify_anchor_callback, verify_anchor_callback_at, CallbackErr
 pub use sdk_config::{Network, SdkConfig};
 
 /// Canonical SEP-6 response types.
-pub use types::{DepositResponse, WithdrawalResponse, TransactionStatus};
+pub use types::{DepositResponse, TransactionStatus, WithdrawalResponse};
 
 /// Stateful session used by the off-chain SDK.
 pub use types::Session;
 
-/// Anchor metadata and routing request types.
-pub use types::{AnchorMetadata, RoutingOptions, RoutingRequest};
 pub use contract::{
-    AnchorKitContract, Attestation, AttestationInput, AttestationSchema, get_admin,
-    get_attestation_count, get_endpoint, set_endpoint,
+    attestation_signing_digest, get_admin, get_attestation_count, get_endpoint, set_endpoint,
+    AnchorKitContract, Attestation, AttestationInput, AttestationSchema,
 };
 pub use events::EndpointUpdated;
+/// Anchor metadata and routing request types.
+pub use types::{AnchorMetadata, RoutingOptions, RoutingRequest};
 
 /// Transaction state tracking for long-lived off-chain flows.
 pub use transaction_state_tracker::{
@@ -196,13 +228,11 @@ pub use transaction_state_tracker::{
 // harness as an external consumer of this crate.
 pub use contract::AnchorKitContractClient;
 
-
 #[cfg(test)]
 mod request_id_tests;
 
 #[cfg(test)]
 mod tracing_span_tests;
-
 
 #[cfg(test)]
 mod webhook_middleware_tests;
@@ -231,22 +261,19 @@ mod sep10_test_util;
 #[cfg(test)]
 mod sep10_contract_tests;
 
-
 #[cfg(test)]
 mod routing_tests;
 
-#[cfg(all(test, feature = "proptest-tests"))]
-mod routing_property_tests;
-#[cfg(test)]
-mod routing_score_tests;
-#[cfg(test)]
-mod quote_lifecycle_tests;
 #[cfg(test)]
 mod attestor_suspension_tests;
 #[cfg(test)]
 mod get_attestation_tests;
-
-
+#[cfg(test)]
+mod quote_lifecycle_tests;
+#[cfg(all(test, feature = "proptest-tests"))]
+mod routing_property_tests;
+#[cfg(test)]
+mod routing_score_tests;
 
 #[cfg(test)]
 mod deterministic_hash_snapshot_tests {
@@ -263,18 +290,9 @@ mod deterministic_hash_snapshot_tests {
 #[cfg(test)]
 mod capability_detection_tests;
 
-
-
 // Issue #1513 – issuer-only attestation expiry extension.
 #[cfg(test)]
 mod extend_expiry_tests;
-
-
-
-
-
-
-
 
 // Issue #1512 — batch revocation parity with the single-attestation path.
 #[cfg(test)]
@@ -286,16 +304,11 @@ mod anchor_health_score_tests;
 #[cfg(test)]
 mod metadata_cache_tests;
 
-
-
-
-
 #[cfg(test)]
 mod audit_log_offset_tests;
 
 #[cfg(test)]
 mod contract_config_tests;
-
 
 #[cfg(test)]
 mod payload_hash_vectors_tests;
@@ -321,8 +334,6 @@ mod credential_storage_tests;
 #[cfg(test)]
 mod replay_window_tests;
 
-
-
 #[cfg(all(test, feature = "std"))]
 mod sdk_config_tests;
 
@@ -331,7 +342,6 @@ mod schema_registry_tests;
 
 #[cfg(test)]
 mod attestor_cap_batch_tests;
-
 
 #[cfg(test)]
 mod transaction_state_tracker_tests;
@@ -348,7 +358,6 @@ mod session_expiry_error_tests;
 #[cfg(test)]
 mod attestation_pagination_tests;
 
-
 // Issue #959 – Holder pagination edge cases (empty, exact, partial, out-of-range).
 #[cfg(test)]
 mod holder_pagination_tests;
@@ -358,4 +367,3 @@ mod holder_pagination_tests;
 mod forced_transfer_audit_tests;
 
 // Issue #956 – Rent vs capital claim separation regression.
-

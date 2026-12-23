@@ -1,7 +1,4 @@
-use soroban_sdk::{
-    testutils::Address as _,
-    Address, String, Symbol, Vec,
-};
+use soroban_sdk::{testutils::Address as _, Address, String, Symbol, Vec};
 
 use crate::types::RoutingOptions;
 
@@ -18,26 +15,30 @@ fn test_quote_fee_rejects_values_above_10000_bps() {
     let anchor = Address::generate(&env);
     register_anchor(&env, &client, &anchor);
 
-    assert!(client.try_submit_quote(
-        &anchor,
-        &String::from_str(&env, "USD"),
-        &String::from_str(&env, "USDC"),
-        &10000u64,
-        &10_000u32,
-        &100u64,
-        &100000u64,
-        &1_003_600u64,
-    ).is_ok());
-    assert!(client.try_submit_quote(
-        &anchor,
-        &String::from_str(&env, "USD"),
-        &String::from_str(&env, "USDC"),
-        &10000u64,
-        &10_001u32,
-        &100u64,
-        &100000u64,
-        &1_003_600u64,
-    ).is_err());
+    assert!(client
+        .try_submit_quote(
+            &anchor,
+            &String::from_str(&env, "USD"),
+            &String::from_str(&env, "USDC"),
+            &10000u64,
+            &10_000u32,
+            &100u64,
+            &100000u64,
+            &1_003_600u64,
+        )
+        .is_ok());
+    assert!(client
+        .try_submit_quote(
+            &anchor,
+            &String::from_str(&env, "USD"),
+            &String::from_str(&env, "USDC"),
+            &10000u64,
+            &10_001u32,
+            &100u64,
+            &100000u64,
+            &1_003_600u64,
+        )
+        .is_err());
 }
 
 #[test]
@@ -67,7 +68,11 @@ fn test_amount_outside_quote_limits() {
         &anchor1,
         &String::from_str(&env, "USD"),
         &String::from_str(&env, "USDC"),
-        &10000u64, &25u32, &100u64, &100000u64, &1_003_600u64,
+        &10000u64,
+        &25u32,
+        &100u64,
+        &100000u64,
+        &1_003_600u64,
     );
 
     let q = client.get_quote(&anchor1, &1u64).unwrap();
@@ -114,11 +119,21 @@ fn test_set_anchor_jurisdiction_rejects_invalid_codes() {
 
     let anchor = Address::generate(&env);
     register_anchor(&env, &client, &anchor);
-    for code in ["usa", "Usa", "US", "USAA", "", "United States", "US1", "U A", "ÜSA"] {
+    for code in [
+        "usa",
+        "Usa",
+        "US",
+        "USAA",
+        "",
+        "United States",
+        "US1",
+        "U A",
+        "ÜSA",
+    ] {
         let result = client.try_set_anchor_jurisdiction(&anchor, &jurisdiction(&env, code));
         assert_eq!(
             result.unwrap_err().unwrap(),
-            crate::errors::ErrorCode::ValidationError,
+            crate::errors::ErrorCode::ValidationError.into(),
             "expected ValidationError for jurisdiction {:?}",
             code
         );
@@ -181,8 +196,8 @@ fn test_all_anchors_below_health_threshold_panics() {
     client.set_health_failure_threshold(&2u32);
 
     // Push both anchors past the threshold — they become inactive
-    client.update_health_status(&anchor1, &200u64, &2u32, &5000u32);
-    client.update_health_status(&anchor2, &200u64, &2u32, &5000u32);
+    client.update_health_status(&anchor1, &200u64, &2u32, &50u32);
+    client.update_health_status(&anchor2, &200u64, &2u32, &50u32);
 
     let mut strategy = Vec::new(&env);
     strategy.push_back(Symbol::new(&env, "LowestFee"));
@@ -201,12 +216,14 @@ fn test_all_anchors_below_health_threshold_panics() {
 }
 
 #[test]
-fn test_dry_run_panics_when_no_candidates() {
+fn test_dry_run_returns_empty_when_no_candidates() {
+    // The dry run returns the full ranked list (including excluded anchors),
+    // so with no anchors registered it is empty rather than an error.
     let env = make_env();
     set_ledger(&env, 1_000_000);
     let (client, _) = setup(&env);
 
     let options = make_lowest_fee_options(&env);
-    let result = client.try_route_transaction_dry_run(&options);
-    assert!(result.is_err());
+    let candidates = client.route_transaction_dry_run(&options);
+    assert!(candidates.is_empty());
 }

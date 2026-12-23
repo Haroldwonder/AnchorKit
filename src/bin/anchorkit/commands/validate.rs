@@ -201,7 +201,10 @@ fn validate_contract_section(contract: &serde_json::Value, errors: &mut Vec<Stri
     if let Some(desc) = obj.get("description") {
         if let Some(desc_str) = desc.as_str() {
             if desc_str.len() > 256 {
-                errors.push(format!("field 'contract.description' exceeds maximum length of 256 characters"));
+                errors.push(
+                    "field 'contract.description' exceeds maximum length of 256 characters"
+                        .to_string(),
+                );
             }
         } else {
             errors.push("field 'contract.description' must be a string".to_string());
@@ -248,6 +251,9 @@ fn validate_attestors_section(attestors: &serde_json::Value, errors: &mut Vec<St
     let mut addresses = Vec::new();
     let mut has_enabled = false;
     
+    let name_regex = Regex::new(r"^[a-z0-9-]+$").unwrap();
+    let addr_regex = Regex::new(r"^G[A-Z2-7]{55}$").unwrap();
+
     for (idx, attestor) in registry.iter().enumerate() {
         let attestor_obj = match attestor.as_object() {
             Some(o) => o,
@@ -257,7 +263,7 @@ fn validate_attestors_section(attestors: &serde_json::Value, errors: &mut Vec<St
             }
         };
         
-        let attestor_name = attestor_obj.get("name")
+        let _attestor_name = attestor_obj.get("name")
             .and_then(|v| v.as_str())
             .unwrap_or(&format!("attestor-{}", idx));
         
@@ -270,7 +276,6 @@ fn validate_attestors_section(attestors: &serde_json::Value, errors: &mut Vec<St
         
         // Validate name
         if let Some(name) = attestor_obj.get("name").and_then(|v| v.as_str()) {
-            let name_regex = Regex::new(r"^[a-z0-9-]+$").unwrap();
             if !name_regex.is_match(name) {
                 errors.push(format!("field 'attestors.registry[{}].name' must contain only lowercase letters, numbers, and hyphens", idx));
             }
@@ -282,12 +287,11 @@ fn validate_attestors_section(attestors: &serde_json::Value, errors: &mut Vec<St
         
         // Validate address
         if let Some(address) = attestor_obj.get("address").and_then(|v| v.as_str()) {
-            let addr_regex = Regex::new(r"^G[A-Z2-7]{55}$").unwrap();
             if !addr_regex.is_match(address) {
                 errors.push(format!("field 'attestors.registry[{}].address' has invalid Stellar address format (must start with 'G' and be 56 characters)", idx));
             }
             let addr_len = address.len();
-            if addr_len < 54 || addr_len > 56 {
+            if !(54..=56).contains(&addr_len) {
                 errors.push(format!("field 'attestors.registry[{}].address' length must be 54-56 characters, got {}", idx, addr_len));
             }
             addresses.push(address.to_string());
@@ -401,7 +405,12 @@ fn validate_sessions_section(sessions: &serde_json::Value, errors: &mut Vec<Stri
     }
     
     // Validate enable_session_tracking
-    if obj.contains_key("enable_session_tracking") && !obj.get("enable_session_tracking").and_then(|v| v.as_bool()).is_some() {
+    if obj.contains_key("enable_session_tracking")
+        && obj
+            .get("enable_session_tracking")
+            .and_then(|v| v.as_bool())
+            .is_none()
+    {
         errors.push("field 'sessions.enable_session_tracking' must be a boolean".to_string());
     }
 }

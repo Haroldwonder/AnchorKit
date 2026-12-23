@@ -4,12 +4,12 @@ Every public contract function falls into one of three categories.
 
 ## Admin-only
 
-Caller must be the address stored as admin (set during `initialize`).
+Caller must be the address stored as admin (set at deploy by the constructor).
 `require_admin` fetches the admin from instance storage and calls `admin.require_auth()`.
 
 | Function | Notes |
 |---|---|
-| `initialize` | Sets the admin; admin must sign |
+| `initialize` | Sets the configuration; admin (from constructor) must sign |
 | `set_sep10_jwt_verifying_key` | Registers anchor signing keys |
 | `register_attestor` | Adds an attestor; also verifies SEP-10 JWT |
 | `revoke_attestor` | Removes an attestor |
@@ -69,7 +69,7 @@ These functions only read state and never panic on missing auth.
 ## Error Codes
 
 Authorization failures surface as stable error codes (see `src/errors.rs`):
-- `NotInitialized` (26) — contract not yet initialized
+- `NotInitialized` (26) — `initialize` has not run yet (the admin itself is set at deploy)
 - `UnauthorizedAttestor` (4) — caller is not a registered/authorized attestor
 - `AttestorNotRegistered` (3) — attestor address not in registry
 

@@ -1,21 +1,15 @@
-#![cfg(test)]
-
 // Tests for `AnchorKitContract::close_session` (#1428).
 //
-// The contract's `__constructor` (which writes the admin at deploy time, #1346)
-// is not present in this checkout, so `get_admin` would panic with
-// `NotInitialized`. The `bootstrap_admin` helper writes the admin key directly
-// via `storage::key_admin` inside `as_contract`, which is the same storage slot
-// the constructor would have written.
+// Deploys the contract through its `__constructor`, which stores the admin at
+// deploy time (#1346).
 
-mod close_session_tests {
+mod tests {
     use soroban_sdk::{
         testutils::{Address as _, Ledger, LedgerInfo},
         Address, Env,
     };
 
     use crate::contract::{AnchorKitContract, AnchorKitContractClient};
-    use crate::storage::key_admin;
 
     fn make_env() -> Env {
         let env = Env::default();
@@ -26,7 +20,7 @@ mod close_session_tests {
     fn setup_ledger(env: &Env) {
         env.ledger().set(LedgerInfo {
             timestamp: 1_000_000,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -36,13 +30,10 @@ mod close_session_tests {
         });
     }
 
-    /// Deploy the contract and store `admin` as its admin (see module comment).
+    /// Deploy the contract and store `admin` as its admin via the constructor.
     fn setup(env: &Env) -> (AnchorKitContractClient<'_>, Address, Address) {
-        let contract_id = env.register_contract(None, AnchorKitContract);
         let admin = Address::generate(env);
-        env.as_contract(&contract_id, || {
-            env.storage().instance().set(&key_admin(env), &admin);
-        });
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(env, &contract_id);
         (client, admin, contract_id)
     }

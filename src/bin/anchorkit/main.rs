@@ -16,8 +16,8 @@ use tracing_subscriber::{fmt, EnvFilter};
 // Must stay first: shadows println!/eprintln! for every module below (#1497).
 #[macro_use]
 mod plain;
-mod exit_code;
 mod commands;
+mod exit_code;
 mod output;
 mod secret;
 mod settings;
@@ -76,9 +76,6 @@ struct Cli {
     /// Defaults to the ANCHORKIT_CONFIG env var.
     #[arg(long, global = true, value_name = "PATH")]
     config: Option<String>,
-    /// Read the signing secret key from a file instead of an env var
-    #[arg(long, global = true, value_name = "PATH", conflicts_with = "secret_keyring")]
-    secret_file: Option<PathBuf>,
     /// Read the signing secret key from the OS keyring (service "anchorkit", user "default")
     #[arg(long, global = true)]
     secret_keyring: bool,
@@ -386,14 +383,15 @@ fn main() {
             .with_target(false)
             .init();
     } else {
-        fmt()
-            .with_env_filter(env_filter)
-            .init();
+        fmt().with_env_filter(env_filter).init();
     }
     // ────────────────────────────────────────────────────────────────────────
 
     settings::init(cli.contract_id, cli.config);
-    secret::init(cli.secret_file, cli.secret_keyring);
+    secret::init(
+        cli.secret_file.as_deref().map(PathBuf::from),
+        cli.secret_keyring,
+    );
 
     match cli.command {
         Commands::Build { release } => build::run_build(release),
@@ -401,48 +399,93 @@ fn main() {
         Commands::Init { admin, network } => init::run_init(&admin, network.as_deref()),
         Commands::Doctor => doctor::run_doctor(),
         Commands::Validate { path } => validate::run_validate(&path),
-        Commands::Register { address, services, endpoint, output } => {
-            register::run_register(&address, services.as_deref(), endpoint.as_deref(), &output)
-        }
+        Commands::Register {
+            address,
+            services,
+            endpoint,
+            output,
+        } => register::run_register(&address, services.as_deref(), endpoint.as_deref(), &output),
         Commands::Attestors { action } => match action {
-            AttestorsAction::List { offset, limit, output } => {
-                attestors::run_attestors_list(offset, limit, &output)
-            }
+            AttestorsAction::List {
+                offset,
+                limit,
+                output,
+            } => attestors::run_attestors_list(offset, limit, &output),
         },
-        Commands::Attest { subject, payload_hash, session, schema_id, network } => attest::run_attest(
+        Commands::Attest {
+            subject,
+            payload_hash,
+            session,
+            schema_id,
+            network,
+        } => attest::run_attest(
             &subject,
             &payload_hash,
             session.as_deref(),
             schema_id.as_deref(),
             network.as_deref(),
         ),
-        Commands::Query { transaction_id, output, network } => {
-            query::run_query(&transaction_id, &output, network.as_deref())
-        }
-        Commands::Quote { base, quote, amount, strategy, all_candidates, output, network } => {
-            quote::run_quote(&base, &quote, amount, &strategy, all_candidates, &output, network.as_deref())
-        }
-        Commands::Health { attestor, watch, interval, output, network } => {
-            health::run_health(attestor.as_deref(), watch, interval, &output, network.as_deref())
-        }
+        Commands::Query {
+            transaction_id,
+            output,
+            network,
+        } => query::run_query(&transaction_id, &output, network.as_deref()),
+        Commands::Quote {
+            base,
+            quote,
+            amount,
+            strategy,
+            all_candidates,
+            output,
+            network,
+        } => quote::run_quote(
+            &base,
+            &quote,
+            amount,
+            &strategy,
+            all_candidates,
+            &output,
+            network.as_deref(),
+        ),
+        Commands::Health {
+            attestor,
+            watch,
+            interval,
+            output,
+            network,
+        } => health::run_health(
+            attestor.as_deref(),
+            watch,
+            interval,
+            &output,
+            network.as_deref(),
+        ),
         Commands::Test { pattern, verbose } => test::run_test(pattern.as_deref(), verbose),
-        Commands::ExportAudit { format, output } => export_audit::run_export_audit(&format, &output),
+        Commands::ExportAudit { format, output } => {
+            export_audit::run_export_audit(&format, &output)
+        }
         Commands::Config { command } => match command {
             ConfigCommands::Validate { path } => config::run_config_validate(&path),
             ConfigCommands::Init => config::run_config_init(),
         },
         Commands::Audit { action } => match action {
             AuditAction::Get { log_id } => audit::run_audit_get(log_id),
-            AuditAction::List { session, from, to, format, pretty } => {
-                audit::run_audit_list(session, from, to, &format, pretty)
-            }
+            AuditAction::List {
+                session,
+                from,
+                to,
+                format,
+                pretty,
+            } => audit::run_audit_list(session, from, to, &format, pretty),
         },
         Commands::Session { action } => match action {
             SessionAction::Create { initiator } => session::run_session_create(initiator),
             SessionAction::Get { session_id } => session::run_session_get(session_id),
-            SessionAction::List { format, pretty, limit } => {
-                session::run_session_list(&format, pretty, limit)
-            }
+            SessionAction::List {
+                format,
+                pretty,
+                limit,
+            } => session::run_session_list(&format, pretty, limit),
         },
     }
 }
@@ -452,7 +495,8 @@ mod tests {
     use super::*;
 
     fn temp_file(name: &str, content: &str) -> String {
-        let path = std::env::temp_dir().join(format!("anchorkit_secret_{}_{name}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("anchorkit_secret_{}_{name}", std::process::id()));
         std::fs::write(&path, content).unwrap();
         path.to_string_lossy().into_owned()
     }
@@ -485,7 +529,8 @@ mod tests {
 
     #[test]
     fn errors_do_not_leak_secret() {
-        let err = resolve_secret(Some("/nonexistent/secret"), Some("SENV".into()), || None).unwrap_err();
+        let err =
+            resolve_secret(Some("/nonexistent/secret"), Some("SENV".into()), || None).unwrap_err();
         assert!(!err.contains("SENV"));
     }
 }

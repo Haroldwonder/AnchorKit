@@ -1,8 +1,8 @@
+use ed25519_dalek::SigningKey;
 use soroban_sdk::{
     testutils::{Address as _, Ledger},
     Address, Bytes, Env,
 };
-use ed25519_dalek::SigningKey;
 
 use crate::contract::{AnchorKitContract, AnchorKitContractClient};
 use crate::errors::ErrorCode;
@@ -17,11 +17,10 @@ fn setup(env: &Env) -> (Address, AnchorKitContractClient<'_>, SigningKey, Addres
     env.mock_all_auths();
     env.ledger().with_mut(|l| l.timestamp = 1_000);
 
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(env, &contract_id);
-
     let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
 
     let keypair = SigningKey::from_bytes(&[9u8; 32]);
     let issuer = Address::generate(env);
@@ -45,7 +44,15 @@ fn submit(
     let mut hash = [0u8; 32];
     hash[..4].copy_from_slice(&nonce.to_be_bytes());
     let payload_hash = Bytes::from_slice(env, &hash);
-    let signature = sign_attestation(env, keypair, contract_id, issuer, subject, timestamp, &payload_hash);
+    let signature = sign_attestation(
+        env,
+        keypair,
+        contract_id,
+        issuer,
+        subject,
+        timestamp,
+        &payload_hash,
+    );
     client.submit_attestation(issuer, subject, &timestamp, &payload_hash, &signature)
 }
 
@@ -81,7 +88,15 @@ fn test_list_attestations_pagination() {
     let subject = Address::generate(&env);
 
     let ids: [u64; 5] = core::array::from_fn(|i| {
-        submit(&env, &client, &contract_id, &issuer, &keypair, &subject, i as u32)
+        submit(
+            &env,
+            &client,
+            &contract_id,
+            &issuer,
+            &keypair,
+            &subject,
+            i as u32,
+        )
     });
 
     let first = client.list_attestations(&subject, &0_u64, &2_u32);
@@ -108,9 +123,33 @@ fn test_list_attestations_multiple_subjects() {
     let subject_b = Address::generate(&env);
 
     // Interleave submissions so global IDs are not contiguous per subject.
-    let a0 = submit(&env, &client, &contract_id, &issuer, &keypair, &subject_a, 0);
-    let b0 = submit(&env, &client, &contract_id, &issuer, &keypair, &subject_b, 1);
-    let a1 = submit(&env, &client, &contract_id, &issuer, &keypair, &subject_a, 2);
+    let a0 = submit(
+        &env,
+        &client,
+        &contract_id,
+        &issuer,
+        &keypair,
+        &subject_a,
+        0,
+    );
+    let b0 = submit(
+        &env,
+        &client,
+        &contract_id,
+        &issuer,
+        &keypair,
+        &subject_b,
+        1,
+    );
+    let a1 = submit(
+        &env,
+        &client,
+        &contract_id,
+        &issuer,
+        &keypair,
+        &subject_a,
+        2,
+    );
 
     let page_a = client.list_attestations(&subject_a, &0_u64, &10_u32);
     assert_eq!(page_a.len(), 2);
@@ -151,19 +190,29 @@ fn test_attestation_id_overflow_returns_limit_reached() {
     // Put the ID counter one step below the overflow guard so the next
     // allocation would hit u64::MAX.
     env.as_contract(&contract_id, || {
-        env.storage().instance().set(&key_counter(&env), &(u64::MAX - 1));
+        env.storage()
+            .instance()
+            .set(&key_counter(&env), &(u64::MAX - 1));
     });
 
     let timestamp = env.ledger().timestamp();
     let payload_hash = Bytes::from_slice(&env, &[0xABu8; 32]);
-    let signature = sign_attestation(&env, &keypair, &contract_id, &issuer, &subject, timestamp, &payload_hash);
+    let signature = sign_attestation(
+        &env,
+        &keypair,
+        &contract_id,
+        &issuer,
+        &subject,
+        timestamp,
+        &payload_hash,
+    );
 
     assert_eq!(
         client
             .try_submit_attestation(&issuer, &subject, &timestamp, &payload_hash, &signature)
             .unwrap_err()
             .unwrap(),
-        ErrorCode::AttestationLimitReached,
+        ErrorCode::AttestationLimitReached.into(),
     );
 }
 
@@ -178,7 +227,10 @@ fn test_list_attestations_offset_out_of_bounds() {
 
     // offset == total count and offset beyond total both yield an empty page.
     assert_eq!(client.list_attestations(&subject, &2_u64, &10_u32).len(), 0);
-    assert_eq!(client.list_attestations(&subject, &100_u64, &10_u32).len(), 0);
+    assert_eq!(
+        client.list_attestations(&subject, &100_u64, &10_u32).len(),
+        0
+    );
 }
 
 #[test]
@@ -201,16 +253,19 @@ fn test_configurable_max_page_size() {
     // The upper bound (200) is accepted.
     client.set_max_page_size(&200_u32);
     assert_eq!(client.get_max_page_size(), 200);
-    assert_eq!(client.list_attestations(&subject, &0_u64, &50_u32).len(), 10);
+    assert_eq!(
+        client.list_attestations(&subject, &0_u64, &50_u32).len(),
+        10
+    );
 
     // Zero and values above 200 are rejected and leave the setting unchanged.
     assert_eq!(
         client.try_set_max_page_size(&0_u32).unwrap_err().unwrap(),
-        ErrorCode::ValidationError,
+        ErrorCode::ValidationError.into(),
     );
     assert_eq!(
         client.try_set_max_page_size(&201_u32).unwrap_err().unwrap(),
-        ErrorCode::ValidationError,
+        ErrorCode::ValidationError.into(),
     );
     assert_eq!(client.get_max_page_size(), 200);
 }

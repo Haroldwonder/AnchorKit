@@ -15,7 +15,7 @@ fn plain_output(to_stdout: bool) -> bool {
     if FORCE_PLAIN.load(Ordering::Relaxed) {
         return true;
     }
-    if std::env::var_os("NO_COLOR").map_or(false, |v| !v.is_empty()) {
+    if std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()) {
         return true;
     }
     if to_stdout {

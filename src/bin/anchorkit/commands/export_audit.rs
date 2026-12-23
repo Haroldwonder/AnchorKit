@@ -265,7 +265,7 @@ fn fetch_page(page: u64, page_size: u64) -> Vec<AuditEntry> {
     events
         .iter()
         .enumerate()
-        .filter_map(|(i, ev)| {
+        .map(|(i, ev)| {
             // Extract log_id from the third topic element (the XDR-encoded U64).
             let log_id = ev["topic"]
                 .as_array()
@@ -283,7 +283,7 @@ fn fetch_page(page: u64, page_size: u64) -> Vec<AuditEntry> {
                 })
                 .unwrap_or(i as u64);
 
-            Some(AuditEntry {
+            AuditEntry {
                 id: log_id,
                 operation: ev["topic"]
                     .as_array()
@@ -303,7 +303,7 @@ fn fetch_page(page: u64, page_size: u64) -> Vec<AuditEntry> {
                     .as_str()
                     .unwrap_or("ok")
                     .to_string(),
-            })
+            }
         })
         .collect()
 }

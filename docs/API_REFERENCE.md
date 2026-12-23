@@ -26,26 +26,44 @@ Every public method on the `AnchorKitContract` Soroban contract. Methods are gro
 
 ## Contract Lifecycle
 
+### `__constructor`
+
+```rust
+fn __constructor(env: Env, admin: Address)
+```
+
+Runs once at deploy time. Stores `admin` and requires its authorization, which
+closes the front-run window where someone else could claim the admin slot
+(#1346). `initialize` then reads the admin back from storage.
+
+**Example**
+```rust
+// In the test harness the constructor args are passed on registration:
+let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+```
+
+---
+
 ### `initialize`
 
 ```rust
-fn initialize(env: Env, admin: Address, max_audit_log_size: u64, replay_window_seconds: Option<u64>, clock_skew_seconds: Option<u64>)
+fn initialize(env: Env, max_audit_log_size: u64, replay_window_seconds: Option<u64>, clock_skew_seconds: Option<u64>)
 ```
 
-Initialises the contract. Must be called once before any other method.
+Initialises the contract. Must be called once before any other method. The
+admin is the one stored by `__constructor`, and its authorization is required.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `admin` | `Address` | Initial admin address |
 | `max_audit_log_size` | `u64` | Maximum number of audit log entries to retain |
 | `replay_window_seconds` | `Option<u64>` | Replay-attack window in seconds; `None` defaults to 300 |
 | `clock_skew_seconds` | `Option<u64>` | SEP-10 clock-skew tolerance in seconds; `None` defaults to 60 |
 
-**Errors:** `AlreadyInitialized (1)`
+**Errors:** `AlreadyInitialized (1)`, `AuditLogMaxSizeInvalid (51)`
 
 **Example**
 ```rust
-client.initialize(&admin, &1000u64, &None, &None);
+client.initialize(&1000u64, &None, &None);
 ```
 
 ---
@@ -56,7 +74,9 @@ client.initialize(&admin, &1000u64, &None, &None);
 fn is_initialized(env: Env) -> bool
 ```
 
-Returns `true` if the contract has been initialised. Safe to call before `initialize`.
+Returns `true` if `initialize` has completed. The admin key exists from deploy
+(the constructor writes it), so this checks the `initialize`-only audit-log
+sentinel instead. Safe to call at any time.
 
 **Example**
 ```rust

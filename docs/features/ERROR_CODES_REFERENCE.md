@@ -53,7 +53,14 @@ Error codes are non-contiguous. See the table below for the current values.
 | 121  | AttestationExpired       | Attestation has expired |
 | 122  | ContractPaused           | Contract is paused |
 | 123  | AdminTransferPending     | Admin transfer is already pending **(reserved, duplicates 52; never raised)** |
+| 124  | ServerError              | Anchor server returned an error |
+| 125  | TransportTimeout         | HTTP transport timed out |
+| 126  | TransactionNotFound      | Transaction not found |
 | 127  | QuoteNotFound            | Quote not found (e.g. `receive_quote` with an unknown quote ID) |
 | 128  | EndpointNotSet           | Attestor is registered but has no endpoint configured (`get_endpoint`) |
 | 129  | AuditLogNotFound         | Audit log entry not found (`get_audit_log`) |
 | 130  | SchemaNotFound           | Attestation `schema_id` is not in the registry |
+| 131  | EndpointFailure          | Attestor endpoint request failed |
+| 132  | QuoteCancelled           | Quote was cancelled |
+| 133  | AnchorNotFound           | Anchor is not registered |
+| 134  | AttestorSuspended        | Attestor is suspended and cannot act |

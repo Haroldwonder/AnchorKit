@@ -1,11 +1,9 @@
-#![cfg(test)]
-
 // Issue #959 — holder pagination edge cases for the attestor registry.
 // Exercises `AnchorKitContract::get_all_attestors(offset, limit)` against the
 // current contract: empty registry, exact full page, partial last page,
 // out-of-range offset and zero limit.
 
-mod holder_pagination_tests {
+mod tests {
     use soroban_sdk::{testutils::Address as _, Address, Env, Vec};
 
     use ed25519_dalek::SigningKey;
@@ -20,19 +18,16 @@ mod holder_pagination_tests {
     }
 
     fn setup_client(env: &Env) -> AnchorKitContractClient<'_> {
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(env);
+        let contract_id = env.register(AnchorKitContract, (admin,));
         let client = AnchorKitContractClient::new(env, &contract_id);
-        client.initialize(&Address::generate(env), &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
         client
     }
 
     /// Register `count` attestors under one SEP-10 issuer and return them in
     /// registration order.
-    fn register_attestors(
-        env: &Env,
-        client: &AnchorKitContractClient,
-        count: u32,
-    ) -> Vec<Address> {
+    fn register_attestors(env: &Env, client: &AnchorKitContractClient, count: u32) -> Vec<Address> {
         let issuer = Address::generate(env);
         let signing_key = SigningKey::from_bytes(&[7u8; 32]);
         let mut attestors = Vec::new(env);

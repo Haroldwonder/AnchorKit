@@ -1,7 +1,7 @@
 // Tests for contract version reporting, attestation counters, admin revocation
 // and attestation expiry. Written against the current contract API (#1720).
 
-use crate::contract::{AnchorKitContractClient, AnchorKitContract, CONTRACT_VERSION};
+use crate::contract::{AnchorKitContract, AnchorKitContractClient, CONTRACT_VERSION};
 use crate::sep10_test_util::{register_attestor_with_sep10, sign_attestation};
 use crate::types::RequestId;
 use ed25519_dalek::SigningKey;
@@ -16,7 +16,7 @@ fn setup(env: &Env) -> (AnchorKitContractClient<'_>, Address) {
     env.mock_all_auths();
     env.ledger().set(LedgerInfo {
         timestamp: NOW,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 100,
         network_id: Default::default(),
         base_reserve: 100,
@@ -25,20 +25,16 @@ fn setup(env: &Env) -> (AnchorKitContractClient<'_>, Address) {
         max_entry_ttl: 6_312_000,
     });
 
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(env, &contract_id);
     let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
     (client, admin)
 }
 
 /// Registers an attestor backed by a deterministic SEP-10 key and returns
 /// its address together with the signing key.
-fn register_issuer(
-    env: &Env,
-    client: &AnchorKitContractClient,
-    seed: u8,
-) -> (Address, SigningKey) {
+fn register_issuer(env: &Env, client: &AnchorKitContractClient, seed: u8) -> (Address, SigningKey) {
     let issuer = Address::generate(env);
     let keypair = SigningKey::from_bytes(&[seed; 32]);
     register_attestor_with_sep10(env, client, &issuer, &issuer, &keypair);
@@ -91,7 +87,10 @@ fn get_version_returns_semver() {
     let (client, _admin) = setup(&env);
 
     let health = client.health();
-    assert_eq!(health.contract_version, String::from_str(&env, CONTRACT_VERSION));
+    assert_eq!(
+        health.contract_version,
+        String::from_str(&env, CONTRACT_VERSION)
+    );
 
     // MAJOR.MINOR.PATCH, all numeric.
     let mut parts = CONTRACT_VERSION.split('.');
@@ -100,7 +99,10 @@ fn get_version_returns_semver() {
         assert!(!part.is_empty());
         assert!(part.bytes().all(|b| b.is_ascii_digit()));
     }
-    assert!(parts.next().is_none(), "version must have exactly three components");
+    assert!(
+        parts.next().is_none(),
+        "version must have exactly three components"
+    );
 }
 
 #[test]

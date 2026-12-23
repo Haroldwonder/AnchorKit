@@ -1,12 +1,10 @@
-#![cfg(test)]
-
 //! Audit-record integrity for admin-forced (privileged) mutations.
 //!
 //! The contract has no dedicated "forced transfer" entry point; the closest
 //! admin-forced, session-bound operation is `revoke_attestor_with_session`,
 //! which forcibly removes an attestor and must append exactly one audit record.
 
-mod forced_transfer_audit_tests {
+mod tests {
     use soroban_sdk::{
         testutils::{Address as _, Ledger, LedgerInfo},
         Address, Bytes, Env,
@@ -23,7 +21,7 @@ mod forced_transfer_audit_tests {
         env.mock_all_auths();
         env.ledger().set(LedgerInfo {
             timestamp: 1_000_000,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -35,10 +33,10 @@ mod forced_transfer_audit_tests {
     }
 
     fn setup(env: &Env) -> (AnchorKitContractClient<'_>, Address) {
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        let client = AnchorKitContractClient::new(env, &contract_id);
         let admin = Address::generate(env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        let client = AnchorKitContractClient::new(env, &contract_id);
+        client.initialize(&100_u64, &None, &None);
         (client, admin)
     }
 

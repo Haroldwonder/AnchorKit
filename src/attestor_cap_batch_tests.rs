@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 // Tests for attestor registration caps, duplicate registration, and the
 // batch / session attestation submission paths (issue #1703).
 
@@ -10,7 +8,9 @@ use soroban_sdk::{
 
 use ed25519_dalek::SigningKey;
 
-use crate::contract::{AnchorKitContract, AnchorKitContractClient, AttestationInput, MAX_ATTESTORS};
+use crate::contract::{
+    AnchorKitContract, AnchorKitContractClient, AttestationInput, MAX_ATTESTORS,
+};
 use crate::errors::ErrorCode;
 use crate::rate_limiter::RateLimitConfig;
 use crate::sep10_test_util::{register_attestor_with_sep10, sign_attestation};
@@ -22,7 +22,7 @@ fn make_env() -> Env {
     env.mock_all_auths();
     env.ledger().set(LedgerInfo {
         timestamp: NOW,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 100,
         network_id: Default::default(),
         base_reserve: 100,
@@ -35,18 +35,18 @@ fn make_env() -> Env {
 
 fn signing_key() -> SigningKey {
     let secret_bytes: [u8; 32] = [
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
-        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+        26, 27, 28, 29, 30, 31, 32,
     ];
     SigningKey::from_bytes(&secret_bytes)
 }
 
 /// Deploy and initialize the contract. Returns the client and the admin address.
 fn setup(env: &Env) -> AnchorKitContractClient<'_> {
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(env, &contract_id);
     let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
     client
 }
 
@@ -130,12 +130,11 @@ fn test_attestor_cap_enforced() {
 
     // The next registration must be rejected once the cap is reached.
     let overflow = Address::generate(&env);
-    let result = client.try_register_attestor(
-        &overflow,
-        &sep10_token(&env, &overflow),
-        &issuer,
+    let result = client.try_register_attestor(&overflow, &sep10_token(&env, &overflow), &issuer);
+    assert_eq!(
+        result.unwrap_err().unwrap(),
+        ErrorCode::AttestorCapExceeded.into()
     );
-    assert_eq!(result.unwrap_err().unwrap(), ErrorCode::AttestorCapExceeded);
 }
 
 #[test]
@@ -147,14 +146,10 @@ fn test_double_register_rejected() {
 
     register(&env, &client, &issuer, &attestor);
 
-    let result = client.try_register_attestor(
-        &attestor,
-        &sep10_token(&env, &attestor),
-        &issuer,
-    );
+    let result = client.try_register_attestor(&attestor, &sep10_token(&env, &attestor), &issuer);
     assert_eq!(
         result.unwrap_err().unwrap(),
-        ErrorCode::AttestorAlreadyRegistered,
+        ErrorCode::AttestorAlreadyRegistered.into(),
     );
 }
 
@@ -204,7 +199,7 @@ fn test_batch_replay_rejected() {
     // Re-submitting the same payload hash inside a batch must be rejected.
     let replay = [input(&env, &client.address, &issuer, &subject, 7)];
     let result = client.try_submit_attestation_batch(&issuer, &batch(&env, &replay));
-    assert_eq!(result.unwrap_err().unwrap(), ErrorCode::ReplayAttack);
+    assert_eq!(result.unwrap_err().unwrap(), ErrorCode::ReplayAttack.into());
 }
 
 #[test]
@@ -218,7 +213,7 @@ fn test_batch_unregistered_issuer_rejected() {
     let result = client.try_submit_attestation_batch(&issuer, &batch(&env, &items));
     assert_eq!(
         result.unwrap_err().unwrap(),
-        ErrorCode::AttestorNotRegistered,
+        ErrorCode::AttestorNotRegistered.into(),
     );
 }
 
@@ -238,7 +233,10 @@ fn test_batch_rate_limit_enforced() {
         input(&env, &client.address, &issuer, &subject, 3),
     ];
     let result = client.try_submit_attestation_batch(&issuer, &batch(&env, &items));
-    assert_eq!(result.unwrap_err().unwrap(), ErrorCode::RateLimitExceeded);
+    assert_eq!(
+        result.unwrap_err().unwrap(),
+        ErrorCode::RateLimitExceeded.into()
+    );
 }
 
 #[test]
@@ -275,5 +273,8 @@ fn test_session_rate_limit_enforced() {
         &item.signature,
         &None,
     );
-    assert_eq!(result.unwrap_err().unwrap(), ErrorCode::RateLimitExceeded);
+    assert_eq!(
+        result.unwrap_err().unwrap(),
+        ErrorCode::RateLimitExceeded.into()
+    );
 }

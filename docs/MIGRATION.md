@@ -33,7 +33,11 @@ This guide covers every breaking change introduced in 0.1.0 and shows exactly wh
 
 ### 1. `initialize()`
 
-The function now accepts three additional parameters: `max_audit_log_size`, `replay_window_seconds`, and `clock_skew_seconds`.
+The admin is no longer an `initialize` argument: a deploy-time constructor
+(`__constructor(env, admin)`) stores it and requires its authorization, so
+`initialize` only takes the remaining configuration.
+
+The function also accepts three additional parameters: `max_audit_log_size`, `replay_window_seconds`, and `clock_skew_seconds`.
 
 **Before (0.0.1)**
 ```rust
@@ -42,11 +46,15 @@ client.initialize(&admin);
 
 **After (0.1.0)**
 ```rust
+// The constructor takes the admin at deploy time:
+let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+
+// Then initialize with the remaining configuration.
 // Pass a max_audit_log_size and None for default replay window (300 seconds)
-client.initialize(&admin, &1000u64, &None, &None);
+client.initialize(&1000u64, &None, &None);
 
 // Or set the replay window explicitly and use the default clock skew (60 seconds):
-client.initialize(&admin, &1000u64, &Some(600u64), &None); // 10-minute window
+client.initialize(&1000u64, &Some(600u64), &None); // 10-minute window
 ```
 
 The `max_audit_log_size` parameter caps the number of audit entries retained on-chain. The `replay_window_seconds` parameter controls how far in the past or future an attestation timestamp may be relative to the current ledger time. Attestations outside `[now - window, now + window]` are rejected with `InvalidTimestamp`. Passing `None` for the replay window defaults to **300 seconds**. The `clock_skew_seconds` parameter controls SEP-10 token expiry tolerance; passing `None` defaults to **60 seconds**.

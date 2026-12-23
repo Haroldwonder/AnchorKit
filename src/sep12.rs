@@ -59,8 +59,11 @@ pub enum CustomerStatus {
 impl CustomerStatus {
     /// Wire-name aliases, mirroring the uppercase SEP-12 status literals.
     pub const ACCEPTED: Self = Self::Accepted;
+    /// Alias for [`Processing`](Self::Processing): the anchor is reviewing the KYC data.
     pub const PROCESSING: Self = Self::Processing;
+    /// Alias for [`NeedsInfo`](Self::NeedsInfo): more customer information is required.
     pub const NEEDS_INFO: Self = Self::NeedsInfo;
+    /// Alias for [`Rejected`](Self::Rejected): the KYC data was rejected by the anchor.
     pub const REJECTED: Self = Self::Rejected;
 
     /// Parse a status string returned by an anchor.
@@ -104,11 +107,17 @@ impl CustomerStatus {
 /// per-field `status` and `error`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CustomerField {
+    /// SEP-12 field identifier, e.g. `first_name` or `bank_account_number`.
     pub name: String,
+    /// Human-readable description shown to the customer.
     pub description: String,
+    /// Field kind as declared by the anchor, e.g. `string`, `date` or `binary`.
     pub field_type: String,
+    /// Whether the anchor requires this field before it can process the customer.
     pub required: bool,
+    /// Per-field status, set once the anchor has evaluated a submitted value.
     pub status: Option<CustomerStatus>,
+    /// Per-field rejection message, present when the submitted value was refused.
     pub error: Option<String>,
 }
 
@@ -136,12 +145,19 @@ impl CustomerField {
 /// Normalized customer record returned by `GET /customer` and `PUT /customer`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CustomerResponse {
+    /// Anchor-assigned customer identifier.
     pub id: String,
+    /// Stellar account the customer record belongs to.
     pub account: String,
+    /// Customer type the anchor scoped this record to, e.g. `sep6-deposit`.
     pub customer_type: Option<String>,
+    /// Overall KYC status of the customer.
     pub status: CustomerStatus,
+    /// Fields the anchor still expects from the customer.
     pub fields: Vec<CustomerField>,
+    /// Fields already submitted, with the anchor's per-field status and error.
     pub provided_fields: Vec<CustomerField>,
+    /// Free-form message from the anchor, usually explaining a non-accepted status.
     pub message: Option<String>,
 }
 
@@ -154,20 +170,33 @@ pub struct CustomerResponse {
 /// being a well-formed `Bearer` header.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Sep12Request {
+    /// `GET /customer`: read the customer record for an account.
     GetCustomer {
+        /// Stellar account whose customer record is requested.
         account: String,
+        /// Optional customer type to scope the lookup, e.g. `sep6-deposit`.
         customer_type: Option<String>,
+        /// Ready-to-send `Authorization` header value (`Bearer <jwt>`).
         authorization: String,
     },
+    /// `PUT /customer`: submit or update KYC fields for an account.
     PutCustomer {
+        /// Stellar account the KYC fields belong to.
         account: String,
+        /// Optional customer type to scope the submission.
         customer_type: Option<String>,
+        /// Field name/value pairs to submit.
         fields: Vec<(String, String)>,
+        /// Ready-to-send `Authorization` header value (`Bearer <jwt>`).
         authorization: String,
     },
+    /// `DELETE /customer/{account}`: remove the customer record.
     DeleteCustomer {
+        /// Stellar account whose customer record is deleted.
         account: String,
+        /// Optional customer type to scope the deletion.
         customer_type: Option<String>,
+        /// Ready-to-send `Authorization` header value (`Bearer <jwt>`).
         authorization: String,
     },
 }
@@ -222,13 +251,21 @@ impl Sep12Request {
 /// Raw customer body returned by an anchor, including the HTTP status code.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RawCustomerResponse {
+    /// HTTP status code of the anchor's response.
     pub status_code: u16,
+    /// Anchor-assigned customer identifier.
     pub id: String,
+    /// Stellar account the customer record belongs to.
     pub account: String,
+    /// Customer type the anchor scoped this record to.
     pub customer_type: Option<String>,
+    /// Status string exactly as returned by the anchor, before normalization.
     pub status: String,
+    /// Fields the anchor still expects from the customer.
     pub fields: Vec<CustomerField>,
+    /// Fields already submitted, with the anchor's per-field status and error.
     pub provided_fields: Vec<CustomerField>,
+    /// Free-form message from the anchor.
     pub message: Option<String>,
 }
 
@@ -260,7 +297,10 @@ pub enum Sep12Response {
     /// A customer record (HTTP 200/201 or an error status with a body).
     Customer(RawCustomerResponse),
     /// `DELETE /customer/{account}` completed (HTTP 204).
-    Deleted { status_code: u16 },
+    Deleted {
+        /// HTTP status code of the delete response (204 on success).
+        status_code: u16,
+    },
 }
 
 impl Sep12Response {
@@ -277,6 +317,7 @@ impl Sep12Response {
 
 /// Abstraction over the HTTP exchange for SEP-12 endpoints.
 pub trait Sep12Transport {
+    /// Perform one SEP-12 exchange and return the anchor's response.
     fn send(&mut self, request: Sep12Request) -> Result<Sep12Response, Error>;
 }
 
@@ -332,6 +373,7 @@ pub struct Sep12Client<T: Sep12Transport> {
 }
 
 impl<T: Sep12Transport> Sep12Client<T> {
+    /// Build a client from a transport and the SEP-10 auth used on every request.
     pub fn new(transport: T, auth: Sep10Auth) -> Self {
         Self { transport, auth }
     }
@@ -516,6 +558,7 @@ pub struct MockSep12Transport {
 }
 
 impl MockSep12Transport {
+    /// Create an empty mock with no queued responses and no recorded calls.
     pub fn new() -> Self {
         Self::default()
     }
@@ -541,6 +584,7 @@ impl MockSep12Transport {
         &self.calls
     }
 
+    /// Number of requests received so far.
     pub fn call_count(&self) -> usize {
         self.calls.len()
     }
@@ -550,6 +594,7 @@ impl MockSep12Transport {
         core::mem::take(&mut self.calls)
     }
 
+    /// Clear queued responses and recorded calls, and reset the failure flag.
     pub fn reset(&mut self) {
         self.responses.clear();
         self.calls.clear();

@@ -1,6 +1,4 @@
-#![cfg(test)]
-
-mod batch_revoke_tests {
+mod tests {
     use soroban_sdk::{
         testutils::{Address as _, Events as _, Ledger, LedgerInfo},
         vec, Address, Bytes, Env, Vec,
@@ -16,7 +14,7 @@ mod batch_revoke_tests {
         env.mock_all_auths();
         env.ledger().set(LedgerInfo {
             timestamp: 1_000_000,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -28,10 +26,10 @@ mod batch_revoke_tests {
     }
 
     fn setup(env: &Env) -> (Address, AnchorKitContractClient<'_>) {
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        let client = AnchorKitContractClient::new(env, &contract_id);
         let admin = Address::generate(env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        let client = AnchorKitContractClient::new(env, &contract_id);
+        client.initialize(&100_u64, &None, &None);
         (contract_id, client)
     }
 
@@ -82,11 +80,12 @@ mod batch_revoke_tests {
         }
 
         client.revoke_attestations(&attestor, &vec![&env, 1u64, 2u64, 3u64]);
+        let events = env.events().all();
 
         for id in 1..=3u64 {
             assert!(is_revoked(&env, &contract_id, id));
         }
-        assert_eq!(env.events().all().len(), 3);
+        assert_eq!(events.events().len(), 3);
     }
 
     #[test]
@@ -137,6 +136,9 @@ mod batch_revoke_tests {
     #[test]
     fn batch_at_max_size_is_accepted() {
         let env = make_env();
+        // Revoking a full batch exceeds the SDK 26 default mainnet resource
+        // limits; the test verifies batch semantics, not budget tuning.
+        env.cost_estimate().disable_resource_limits();
         let (contract_id, client) = setup(&env);
         let attestor = Address::generate(&env);
         for id in 1..=MAX_REVOKE_BATCH_SIZE as u64 {
@@ -172,6 +174,6 @@ mod batch_revoke_tests {
 
         client.revoke_attestations(&attestor, &Vec::new(&env));
 
-        assert_eq!(env.events().all().len(), 0);
+        assert_eq!(env.events().all().events().len(), 0);
     }
 }

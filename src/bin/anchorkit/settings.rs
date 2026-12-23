@@ -23,7 +23,8 @@ pub const CONTRACT_ID_ENV_ALT: &str = "SOROBAN_CONTRACT_ID";
 pub const CONFIG_ENV: &str = "ANCHORKIT_CONFIG";
 
 /// Shown wherever a command needs a contract ID but none is configured.
-pub const CONTRACT_ID_NOT_CONFIGURED: &str = "no contract ID configured — pass --contract-id <CONTRACT_ID>, \
+pub const CONTRACT_ID_NOT_CONFIGURED: &str =
+    "no contract ID configured — pass --contract-id <CONTRACT_ID>, \
      set ANCHORKIT_CONTRACT_ID (or SOROBAN_CONTRACT_ID), or add `deployment.contract_id` \
      to the config file given by --config / ANCHORKIT_CONFIG";
 
@@ -116,7 +117,9 @@ fn config_path() -> Option<String> {
     if let Some(Some(path)) = CONFIG_FLAG.get() {
         return Some(path.clone());
     }
-    std::env::var(CONFIG_ENV).ok().filter(|p| !p.trim().is_empty())
+    std::env::var(CONFIG_ENV)
+        .ok()
+        .filter(|p| !p.trim().is_empty())
 }
 
 /// Read `deployment.contract_id` from a JSON or TOML config file.
@@ -140,10 +143,7 @@ fn contract_id_from_config(path: &str) -> Result<Option<String>, String> {
         Some(serde_json::Value::String(id)) => validate_contract_id(id.trim())
             .map(Some)
             .map_err(|e| format!("{}: deployment.contract_id: {}", path, e)),
-        Some(_) => Err(format!(
-            "{}: deployment.contract_id must be a string",
-            path
-        )),
+        Some(_) => Err(format!("{}: deployment.contract_id must be a string", path)),
     }
 }
 
@@ -155,9 +155,9 @@ mod tests {
     /// Env vars are process-global, so tests that touch them run serially.
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
-    const ID_ENV: &str = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-    const ID_ALT: &str = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
-    const ID_CFG: &str = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
+    const ID_ENV: &str = "CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526";
+    const ID_ALT: &str = "CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ";
+    const ID_CFG: &str = "CABQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGCK3";
 
     const VARS: &[&str] = &[
         CONTRACT_ID_ENV,
@@ -176,8 +176,11 @@ mod tests {
     }
 
     fn write_config(name: &str, content: &str) -> String {
-        let path = std::env::temp_dir()
-            .join(format!("anchorkit-settings-{}-{}", std::process::id(), name));
+        let path = std::env::temp_dir().join(format!(
+            "anchorkit-settings-{}-{}",
+            std::process::id(),
+            name
+        ));
         std::fs::write(&path, content).unwrap();
         path.to_string_lossy().into_owned()
     }
@@ -263,7 +266,10 @@ mod tests {
         let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         clear_env();
         assert_eq!(contract_id().unwrap(), None);
-        assert_eq!(require_contract_id().unwrap_err(), CONTRACT_ID_NOT_CONFIGURED);
+        assert_eq!(
+            require_contract_id().unwrap_err(),
+            CONTRACT_ID_NOT_CONFIGURED
+        );
     }
 
     #[test]
@@ -282,8 +288,14 @@ mod tests {
             "ok.toml",
             &format!("[deployment]\ncontract_id = \"{ID_CFG}\"\n"),
         );
-        assert_eq!(contract_id_from_config(&json).unwrap().as_deref(), Some(ID_CFG));
-        assert_eq!(contract_id_from_config(&toml).unwrap().as_deref(), Some(ID_CFG));
+        assert_eq!(
+            contract_id_from_config(&json).unwrap().as_deref(),
+            Some(ID_CFG)
+        );
+        assert_eq!(
+            contract_id_from_config(&toml).unwrap().as_deref(),
+            Some(ID_CFG)
+        );
         let _ = std::fs::remove_file(json);
         let _ = std::fs::remove_file(toml);
     }
@@ -295,7 +307,9 @@ mod tests {
             .contains("cannot read config file"));
 
         let bad = write_config("bad.json", "{ not json");
-        assert!(contract_id_from_config(&bad).unwrap_err().contains("invalid JSON"));
+        assert!(contract_id_from_config(&bad)
+            .unwrap_err()
+            .contains("invalid JSON"));
         let _ = std::fs::remove_file(bad);
 
         let none = write_config("none.json", "{}");

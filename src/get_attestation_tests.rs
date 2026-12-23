@@ -14,7 +14,7 @@ fn new_env() -> Env {
     env.mock_all_auths();
     env.ledger().set(LedgerInfo {
         timestamp: NOW,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 100,
         network_id: Default::default(),
         base_reserve: 100,
@@ -30,10 +30,10 @@ fn signing_key() -> SigningKey {
 }
 
 fn setup_client(env: &Env) -> AnchorKitContractClient<'_> {
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(env, &contract_id);
     let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
     client
 }
 
@@ -76,7 +76,9 @@ fn returns_some_for_existing_id() {
     register(&env, &client, &attestor);
     let id = submit(&env, &client, &attestor, &subject, 1);
 
-    let attestation = client.get_attestation(&id).expect("attestation should exist");
+    let attestation = client
+        .get_attestation(&id)
+        .expect("attestation should exist");
     assert_eq!(attestation.id, id);
     assert_eq!(attestation.issuer, attestor);
     assert_eq!(attestation.subject, subject);
@@ -114,7 +116,9 @@ fn issuer_revoked_true_for_revoked_attestor() {
     let id = submit(&env, &client, &attestor, &subject, 1);
     client.revoke_attestor(&attestor);
 
-    let attestation = client.get_attestation(&id).expect("attestation should exist");
+    let attestation = client
+        .get_attestation(&id)
+        .expect("attestation should exist");
     assert!(attestation.issuer_revoked);
 }
 
@@ -134,7 +138,29 @@ fn reregistered_attestor_new_attestation_not_flagged_revoked() {
     register(&env, &client, &attestor);
     let new_id = submit(&env, &client, &attestor, &subject, 2);
 
-    let attestation = client.get_attestation(&new_id).expect("attestation should exist");
+    let attestation = client
+        .get_attestation(&new_id)
+        .expect("attestation should exist");
     assert_eq!(attestation.issuer, attestor);
     assert!(!attestation.issuer_revoked);
+}
+
+#[test]
+fn reregistered_attestor_keeps_historical_attestations_flagged_revoked() {
+    let env = new_env();
+    let client = setup_client(&env);
+    let attestor = Address::generate(&env);
+    let subject = Address::generate(&env);
+
+    register(&env, &client, &attestor);
+    let old_id = submit(&env, &client, &attestor, &subject, 1);
+    client.revoke_attestor(&attestor);
+
+    // After re-registration the old attestation must stay flagged: it was
+    // issued before the revocation, and `AttestorRevokedBefore` records that.
+    register(&env, &client, &attestor);
+    let old = client
+        .get_attestation(&old_id)
+        .expect("attestation should exist");
+    assert!(old.issuer_revoked);
 }

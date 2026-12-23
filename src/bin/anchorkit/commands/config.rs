@@ -199,7 +199,7 @@ pub fn run_config_init() {
     println!();
     let admin_key: String = prompt_until_valid(
         "Admin Stellar public key (starts with G, 56 chars): ",
-        |s| validate_stellar_address(s),
+        validate_stellar_address,
     );
 
     // ── 4. RPC endpoint ────────────────────────────────────────────────────

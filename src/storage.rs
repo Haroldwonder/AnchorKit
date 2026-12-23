@@ -1,4 +1,4 @@
-use soroban_sdk::{contracttype, Address, Bytes, Symbol};
+use soroban_sdk::{contracttype, Address, Bytes, String, Symbol};
 
 /// Typed storage keys for all contract state.
 ///
@@ -55,6 +55,8 @@ pub enum StorageKey {
     AuditLogMaxSize,
     /// Maximum page size allowed when listing attestations (instance storage).
     MaxPageSize,
+    /// Admin-configured session lifetime in seconds (instance storage).
+    SessionTtlSeconds,
     /// Quote record keyed by anchor + quote ID (persistent).
     Quote(Address, u64),
     /// Latest quote ID for an anchor (persistent).
@@ -95,6 +97,8 @@ pub enum StorageKey {
     CredentialPolicy(Address),
     /// Stored credential for an attestor (persistent).
     StoredCredential(Address),
+    /// Contract code version, bumped by every `upgrade` (instance storage).
+    ContractVersion,
     /// Admin-managed attestation payload schema registry (#1514, persistent).
     AttestationSchema(Symbol),
     // --- Instance-storage counters (stored as Vec<Symbol> keys) ---

@@ -13,7 +13,7 @@ fn setup(env: &Env) -> (AnchorKitContractClient<'_>, Address) {
     env.mock_all_auths();
     env.ledger().set(LedgerInfo {
         timestamp: NOW,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 100,
         network_id: Default::default(),
         base_reserve: 100,
@@ -21,10 +21,10 @@ fn setup(env: &Env) -> (AnchorKitContractClient<'_>, Address) {
         min_temp_entry_ttl: 16,
         max_entry_ttl: 6_312_000,
     });
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(env, &contract_id);
     let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
     (client, admin)
 }
 
@@ -73,7 +73,15 @@ fn submit_attestation_rejected_when_paused() {
     client.pause_contract();
 
     let p = payload(&env, 0x01);
-    let sig = sign_attestation(&env, &signing_key, &client.address, &issuer, &subject, NOW, &p);
+    let sig = sign_attestation(
+        &env,
+        &signing_key,
+        &client.address,
+        &issuer,
+        &subject,
+        NOW,
+        &p,
+    );
     assert!(client
         .try_submit_attestation(&issuer, &subject, &NOW, &p, &sig)
         .is_err());
@@ -111,7 +119,15 @@ fn submit_attestation_succeeds_after_unpause() {
     client.unpause_contract();
 
     let p = payload(&env, 0x01);
-    let sig = sign_attestation(&env, &signing_key, &client.address, &issuer, &subject, NOW, &p);
+    let sig = sign_attestation(
+        &env,
+        &signing_key,
+        &client.address,
+        &issuer,
+        &subject,
+        NOW,
+        &p,
+    );
     let id = client.submit_attestation(&issuer, &subject, &NOW, &p, &sig);
     assert_eq!(id, 0);
 }
@@ -130,7 +146,15 @@ fn submit_with_request_id_rejected_when_paused() {
 
     let req_id = client.generate_request_id();
     let p = payload(&env, 0x01);
-    let sig = sign_attestation(&env, &signing_key, &client.address, &issuer, &subject, NOW, &p);
+    let sig = sign_attestation(
+        &env,
+        &signing_key,
+        &client.address,
+        &issuer,
+        &subject,
+        NOW,
+        &p,
+    );
     assert!(client
         .try_submit_with_request_id(&req_id, &issuer, &subject, &NOW, &p, &sig, &None)
         .is_err());

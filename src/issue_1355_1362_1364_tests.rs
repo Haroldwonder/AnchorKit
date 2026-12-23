@@ -1,9 +1,7 @@
-#![cfg(test)]
-
 // Issue #1718 — regression coverage for the admin-gated validation paths
 // touched by issues #1355, #1362 and #1364.
 
-mod issue_1355_1362_1364_tests {
+mod tests {
     use soroban_sdk::{testutils::Address as _, Address, Env, String};
 
     use crate::contract::{AnchorKitContract, AnchorKitContractClient};
@@ -14,11 +12,11 @@ mod issue_1355_1362_1364_tests {
         env
     }
 
-    fn setup(env: &Env) -> (AnchorKitContractClient, Address) {
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        let client = AnchorKitContractClient::new(env, &contract_id);
+    fn setup<'a>(env: &'a Env) -> (AnchorKitContractClient<'a>, Address) {
         let admin = Address::generate(env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        let client = AnchorKitContractClient::new(env, &contract_id);
+        client.initialize(&100_u64, &None, &None);
         (client, admin)
     }
 

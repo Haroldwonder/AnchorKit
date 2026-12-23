@@ -24,7 +24,6 @@ use soroban_sdk::{
 
 use crate::contract::{AnchorKitContract, AnchorKitContractClient};
 use crate::sep10_test_util::register_attestor_with_sep10;
-use crate::storage::key_admin;
 use crate::types::{RoutingOptions, RoutingRequest, SERVICE_QUOTES};
 
 /// Ledger time at which quotes are submitted.
@@ -84,12 +83,8 @@ fn eligible(cfg: &AnchorCfg, min_reputation: u32, amount: u64) -> bool {
 }
 
 fn setup_client(env: &Env) -> AnchorKitContractClient<'_> {
-    #[allow(deprecated)]
-    let contract_id = env.register_contract(None, AnchorKitContract);
     let admin = Address::generate(env);
-    env.as_contract(&contract_id, || {
-        env.storage().instance().set(&key_admin(env), &admin);
-    });
+    let contract_id = env.register(AnchorKitContract, (admin,));
     let client = AnchorKitContractClient::new(env, &contract_id);
     client.initialize(&100_u64, &None, &None);
     client.set_health_failure_threshold(&FAILURE_THRESHOLD);

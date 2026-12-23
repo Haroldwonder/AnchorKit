@@ -13,7 +13,7 @@ fn anchorkit() -> Command {
 #[test]
 fn registers_attestor_with_valid_key() {
     anchorkit()
-        .args(["register", VALID_ADDR])
+        .args(["register", "--address", VALID_ADDR])
         .assert()
         .success()
         .stdout(contains(VALID_ADDR));
@@ -22,7 +22,7 @@ fn registers_attestor_with_valid_key() {
 #[test]
 fn rejects_invalid_strkey_with_usage_error() {
     anchorkit()
-        .args(["register", "not-a-key"])
+        .args(["register", "--address", "not-a-key"])
         .assert()
         .code(2)
         .stderr(contains("invalid attestor address"));
@@ -31,7 +31,7 @@ fn rejects_invalid_strkey_with_usage_error() {
 #[test]
 fn rejects_unknown_service() {
     anchorkit()
-        .args(["register", VALID_ADDR, "--services", "bogus"])
+        .args(["register", "--address", VALID_ADDR, "--services", "bogus"])
         .assert()
         .code(2)
         .stderr(contains("unknown service"));

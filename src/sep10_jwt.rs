@@ -3,12 +3,11 @@
 //! Verifies the anchor-signed token using a 32-byte Ed25519 public key stored on-chain.
 //! Payload must include integer `exp` (Unix seconds) and string `sub` (Stellar strkey of the client).
 
-
 extern crate alloc;
 
 use alloc::vec::Vec;
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use soroban_sdk::{Bytes, Env, String};
-use ed25519_dalek::{Signature, VerifyingKey, Verifier};
 
 /// Maximum JWT character length accepted by the contract (defensive bound).
 ///
@@ -64,10 +63,6 @@ pub fn base64url_decode(input: &[u8]) -> Result<Vec<u8>, ()> {
     Ok(out)
 }
 
-fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack.windows(needle.len()).any(|w| w == needle)
-}
-
 /// Find `needle` as a top-level JSON object key marker (e.g. `"exp":`).
 ///
 /// #893: A naive byte search matches nested objects too — e.g. `{"jti":{"exp":1},"exp":9}`
@@ -119,6 +114,72 @@ fn find_top_level_key(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     None
 }
 
+/// Count how many times `key` appears at the top level of a JSON object.
+///
+/// #893: same depth/string-aware walk as `find_top_level_key`, but counts
+/// occurrences instead of stopping at the first one. Used to reject payloads
+/// where a key appears more than once (parser-differential auth-bypass vector).
+fn count_top_level_key(json: &[u8], key: &[u8]) -> usize {
+    let mut count = 0usize;
+    let mut i = 0usize;
+    let mut depth: i32 = 0; // object nesting — we only match at depth == 1
+    let mut in_string = false;
+
+    while i < json.len() {
+        let b = json[i];
+        if in_string {
+            if b == b'\\' {
+                // skip the escaped character — can never start a key
+                i += 2;
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        // Not in a string
+        match b {
+            b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' => {
+                depth -= 1;
+                i += 1;
+            }
+            b'"' => {
+                // Check for key match at top-level object (depth == 1) only.
+                if depth == 1 && i + key.len() <= json.len() && &json[i..i + key.len()] == key {
+                    count += 1;
+                    i += key.len();
+                    continue;
+                }
+                // Otherwise enter the string to skip its contents.
+                in_string = true;
+                i += 1;
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+    count
+}
+
+/// Reject payloads where a top-level key appears more than once. Duplicate keys
+/// are rejected outright because different JSON parsers disagree on which value
+/// wins (first vs last), creating a parser-differential auth-bypass vector.
+#[inline]
+fn reject_duplicate_top_level_key(json: &[u8], key: &[u8]) -> Result<(), ()> {
+    if count_top_level_key(json, key) > 1 {
+        Err(())
+    } else {
+        Ok(())
+    }
+}
+
 /// Parse top-level `"exp": <digits>`.
 fn parse_json_exp(payload: &[u8]) -> Result<u64, ()> {
     reject_duplicate_top_level_key(payload, b"\"exp\":")?;
@@ -135,10 +196,7 @@ fn parse_json_exp(payload: &[u8]) -> Result<u64, ()> {
         let d = (payload[i] - b'0') as u64;
         // An exp value that overflows u64 is treated as a malformed token
         // and causes verify_sep10_jwt to return Err(()) — this is intentional.
-        n = n
-            .checked_mul(10)
-            .and_then(|x| x.checked_add(d))
-            .ok_or(())?;
+        n = n.checked_mul(10).and_then(|x| x.checked_add(d)).ok_or(())?;
         i += 1;
     }
     if !any {
@@ -293,6 +351,9 @@ fn check_payload_scope(payload: &[u8], service_code: u32) -> Result<(), ()> {
 /// base64url-decodes the payload and searches for `scp`. It must only be called
 /// after [`verify_sep10_jwt`] has succeeded on the same token, or — preferably —
 /// use [`verify_sep10_jwt`] with `required_scope: Some(service_code)` instead (#892).
+///
+/// Kept because in-module tests call it; unused in normal builds.
+#[cfg_attr(not(test), allow(dead_code))]
 #[doc(alias = "check_token_scope_unverified")]
 pub fn check_token_scope(_env: &Env, token: &String, service_code: u32) -> Result<(), ()> {
     let n = token.len();
@@ -483,27 +544,42 @@ pub fn verify_sep10_jwt_multisig(
     let mut dot_count = 0usize;
     for (i, &byte) in first_buf[..first_n].iter().enumerate() {
         if byte == b'.' {
-            if dot_count < 2 { dots[dot_count] = i; dot_count += 1; } else { return Err(()); }
+            if dot_count < 2 {
+                dots[dot_count] = i;
+                dot_count += 1;
+            } else {
+                return Err(());
+            }
         }
     }
-    if dot_count != 2 { return Err(()); }
+    if dot_count != 2 {
+        return Err(());
+    }
     let d0 = dots[0];
     let d1 = dots[1];
-    if d0 == 0 || d1 <= d0 + 1 || d1 + 1 >= first_n { return Err(()); }
+    if d0 == 0 || d1 <= d0 + 1 || d1 + 1 >= first_n {
+        return Err(());
+    }
 
     // Validate alg and payload (exp, sub) using the first token's payload.
     let header_b64 = &first_buf[..d0];
     let payload_b64 = &first_buf[d0 + 1..d1];
     let header_dec = base64url_decode(header_b64).map_err(|_| ())?;
     let alg = parse_json_alg(&header_dec)?;
-    if alg != b"EdDSA" { return Err(()); }
+    if alg != b"EdDSA" {
+        return Err(());
+    }
     let payload_dec = base64url_decode(payload_b64).map_err(|_| ())?;
     let exp = parse_json_exp(&payload_dec)?;
     let now = env.ledger().timestamp();
-    if exp.saturating_add(clock_skew_seconds) <= now { return Err(()); }
+    if exp.saturating_add(clock_skew_seconds) <= now {
+        return Err(());
+    }
     let sub = parse_json_sub(env, &payload_dec)?;
     if let Some(expected) = expected_sub {
-        if sub != *expected { return Err(()); }
+        if sub != *expected {
+            return Err(());
+        }
     }
     if let Some(service_code) = required_scope {
         check_payload_scope(&payload_dec, service_code)?;
@@ -518,7 +594,9 @@ pub fn verify_sep10_jwt_multisig(
     for t_idx in 0..tokens.len() {
         let token = tokens.get(t_idx).ok_or(())?;
         let tn = token.len() as usize;
-        if tn == 0 || tn > MAX_JWT_LEN as usize { continue; }
+        if tn == 0 || tn > MAX_JWT_LEN as usize {
+            continue;
+        }
         let mut tbuf = [0u8; MAX_JWT_LEN as usize];
         token.copy_into_slice(&mut tbuf[..tn]);
 
@@ -527,27 +605,50 @@ pub fn verify_sep10_jwt_multisig(
         let mut tdc = 0usize;
         for (i, &byte) in tbuf[..tn].iter().enumerate() {
             if byte == b'.' {
-                if tdc < 2 { tdots[tdc] = i; tdc += 1; } else { break; }
+                if tdc < 2 {
+                    tdots[tdc] = i;
+                    tdc += 1;
+                } else {
+                    break;
+                }
             }
         }
-        if tdc != 2 { continue; }
+        if tdc != 2 {
+            continue;
+        }
         let td1 = tdots[1];
-        if td1 + 1 >= tn { continue; }
+        if td1 + 1 >= tn {
+            continue;
+        }
 
         // Ensure this token's signing input matches the canonical one.
-        if &tbuf[..td1] != signing_input { continue; }
+        if &tbuf[..td1] != signing_input {
+            continue;
+        }
 
         let sig_b64 = &tbuf[td1 + 1..tn];
-        let sig_dec = match base64url_decode(sig_b64) { Ok(s) => s, Err(_) => continue };
-        if sig_dec.len() != 64 { continue; }
-        let sig_arr: [u8; 64] = match sig_dec.as_slice().try_into() { Ok(a) => a, Err(_) => continue };
+        let sig_dec = match base64url_decode(sig_b64) {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
+        if sig_dec.len() != 64 {
+            continue;
+        }
+        let sig_arr: [u8; 64] = match sig_dec.as_slice().try_into() {
+            Ok(a) => a,
+            Err(_) => continue,
+        };
         let dalek_sig = Signature::from_bytes(&sig_arr);
 
         for k_idx in 0..keys.len() {
             let k_idx_usize = k_idx as usize;
-            if used_key_indices[k_idx_usize] { continue; }
+            if used_key_indices[k_idx_usize] {
+                continue;
+            }
             let key = keys.get(k_idx).unwrap();
-            if key.len() != 32 { continue; }
+            if key.len() != 32 {
+                continue;
+            }
             let mut pk_arr = [0u8; 32];
             key.copy_into_slice(&mut pk_arr);
             if let Ok(vk) = VerifyingKey::from_bytes(&pk_arr) {
@@ -564,7 +665,11 @@ pub fn verify_sep10_jwt_multisig(
         }
     }
 
-    if valid_sig_count >= threshold { Ok(()) } else { Err(()) }
+    if valid_sig_count >= threshold {
+        Ok(())
+    } else {
+        Err(())
+    }
 }
 
 #[cfg(test)]
@@ -572,8 +677,8 @@ mod tests {
     extern crate std;
 
     use super::*;
-    use alloc::format;
     use crate::alloc::string::ToString;
+    use alloc::format;
     use ed25519_dalek::{Signer, SigningKey};
     use rand::rngs::OsRng;
     use soroban_sdk::testutils::{Address as _, Ledger, LedgerInfo};
@@ -582,7 +687,7 @@ mod tests {
     fn ledger(env: &Env, ts: u64) {
         env.ledger().set(LedgerInfo {
             timestamp: ts,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -608,8 +713,8 @@ mod tests {
     fn base64url_roundtrip_simple() {
         // "Hello" = SGVsbG8 (unpadded), SGVsbG8= (1-pad), SGVsbG8== (over-padded)
         let expected = b"Hello";
-        assert_eq!(base64url_decode(b"SGVsbG8").unwrap(), expected);   // unpadded
-        assert_eq!(base64url_decode(b"SGVsbG8=").unwrap(), expected);  // standard padded
+        assert_eq!(base64url_decode(b"SGVsbG8").unwrap(), expected); // unpadded
+        assert_eq!(base64url_decode(b"SGVsbG8=").unwrap(), expected); // standard padded
         assert_eq!(base64url_decode(b"SGVsbG8==").unwrap(), expected); // over-padded
         assert_eq!(base64url_decode(b"SGVsbG8===").unwrap(), expected); // extra over-padded
 
@@ -741,10 +846,10 @@ mod tests {
 
         // Malformed payloads should also return Err, not panic
         let malformed_cases: &[&[u8]] = &[
-            b"",                                    // empty payload
-            b"not json at all",                     // bad JSON
+            b"",                                     // empty payload
+            b"not json at all",                      // bad JSON
             b"{\"sub\":\"val\\\"ue\",\"exp\":9999}", // escaped quote in sub value
-            b"{\"sub\":\"unterminated",             // truncated / no closing quote
+            b"{\"sub\":\"unterminated",              // truncated / no closing quote
         ];
         for payload in malformed_cases {
             assert!(
@@ -761,11 +866,11 @@ mod tests {
         ledger(&env, 1_000);
 
         let cases: &[&[u8]] = &[
-            b"",                                          // empty
-            b"{}",                                        // no sub key
-            b"{\"sub\":42}",                              // sub not a string
-            b"{\"sub\":\"unterminated",                   // truncated / no closing quote
-            b"{\"sub\":\"\\",                             // backslash at end (malformed escape)
+            b"",                        // empty
+            b"{}",                      // no sub key
+            b"{\"sub\":42}",            // sub not a string
+            b"{\"sub\":\"unterminated", // truncated / no closing quote
+            b"{\"sub\":\"\\",           // backslash at end (malformed escape)
         ];
 
         for payload in cases {
@@ -777,7 +882,12 @@ mod tests {
         }
     }
 
-    fn build_jwt_with_scope(signing_key: &SigningKey, sub: &str, exp: u64, scope: &str) -> std::string::String {
+    fn build_jwt_with_scope(
+        signing_key: &SigningKey,
+        sub: &str,
+        exp: u64,
+        scope: &str,
+    ) -> std::string::String {
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
         let header = r#"{"alg":"EdDSA","typ":"JWT"}"#;
         let payload = format!(r#"{{"sub":"{}","exp":{},"scp":"{}"}}"#, sub, exp, scope);
@@ -789,7 +899,12 @@ mod tests {
         format!("{}.{}", signing_input, sig_b64)
     }
 
-    fn build_jwt_with_custom_alg(signing_key: &SigningKey, sub: &str, exp: u64, alg: &str) -> std::string::String {
+    fn build_jwt_with_custom_alg(
+        signing_key: &SigningKey,
+        sub: &str,
+        exp: u64,
+        alg: &str,
+    ) -> std::string::String {
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
         let header = format!(r#"{{"alg":"{}","typ":"JWT"}}"#, alg);
         let payload = format!(r#"{{"sub":"{}","exp":{}}}"#, sub, exp);
@@ -935,7 +1050,11 @@ mod tests {
         let parts: std::vec::Vec<&str> = jwt1.split('.').collect();
         let signing_input = format!("{}.{}", parts[0], parts[1]);
         let sig2 = sk2.sign(signing_input.as_bytes());
-        let jwt2 = format!("{}.{}", signing_input, URL_SAFE_NO_PAD.encode(sig2.to_bytes()));
+        let jwt2 = format!(
+            "{}.{}",
+            signing_input,
+            URL_SAFE_NO_PAD.encode(sig2.to_bytes())
+        );
 
         let mut keys = soroban_sdk::Vec::new(&env);
         keys.push_back(Bytes::from_slice(&env, sk1.verifying_key().as_bytes()));
@@ -995,25 +1114,9 @@ mod tests {
         let wrong = String::from_str(&env, "GA_WRONG_SUB");
         let (tokens, keys) = multisig_pair_with_scope(&env, "GA_TEST_SUB", "deposit");
 
-        assert!(verify_sep10_jwt_multisig(
-            &env,
-            &tokens,
-            &keys,
-            2,
-            Some(&sub),
-            0,
-            Some(1)
-        )
-        .is_ok());
-        assert!(verify_sep10_jwt_multisig(
-            &env,
-            &tokens,
-            &keys,
-            2,
-            Some(&wrong),
-            0,
-            Some(1)
-        )
-        .is_err());
+        assert!(verify_sep10_jwt_multisig(&env, &tokens, &keys, 2, Some(&sub), 0, Some(1)).is_ok());
+        assert!(
+            verify_sep10_jwt_multisig(&env, &tokens, &keys, 2, Some(&wrong), 0, Some(1)).is_err()
+        );
     }
 }

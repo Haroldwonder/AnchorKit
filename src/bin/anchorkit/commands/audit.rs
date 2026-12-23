@@ -179,18 +179,13 @@ fn fetch_audit_log_entry(log_id: u64) -> Option<AuditLogEntry> {
     // We use a raw JSON-RPC call since the soroban_client crate's
     // simulateTransaction API requires a full TransactionBuilder pipeline
     // which is complex for a read-only simulation.
-    let contract_addr = match Contracts::new(&contract_id) {
-        Ok(c) => c.address().to_sc_address().ok(),
-        Err(_) => None,
-    };
-
-    let contract_addr = match contract_addr {
-        Some(addr) => addr,
-        None => {
-            eprintln!("warning: invalid contract ID '{contract_id}'");
-            return None;
-        }
-    };
+    // Fail early if the contract ID does not resolve to a valid SC address.
+    if !Contracts::new(&contract_id)
+        .is_ok_and(|c| c.address().to_sc_address().is_ok())
+    {
+        eprintln!("warning: invalid contract ID '{contract_id}'");
+        return None;
+    }
 
     // Encode the contract invocation: get_audit_log(log_id)
     let invoke_args = serde_json::json!({

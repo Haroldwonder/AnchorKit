@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 // Issue #956 – Verify rent and capital claims remain separated.
 //
 // The contract supports typed distributions through service-scoped
@@ -24,17 +22,16 @@
 // typed entitlement; `get_supported_services` is the read path that
 // corresponds to `unclaimed_balance` in the property-token API.
 
-mod typed_distribution_separation_tests {
+mod tests {
+    use ed25519_dalek::SigningKey;
+    use rand::rngs::OsRng;
     use soroban_sdk::{
         testutils::{Address as _, Ledger, LedgerInfo},
         Address, Env, Vec,
     };
-    use ed25519_dalek::SigningKey;
-    use rand::rngs::OsRng;
 
     use crate::contract::{
-        AnchorKitContract, AnchorKitContractClient,
-        SERVICE_DEPOSITS, SERVICE_WITHDRAWALS,
+        AnchorKitContract, AnchorKitContractClient, SERVICE_DEPOSITS, SERVICE_WITHDRAWALS,
     };
     use crate::sep10_test_util::register_attestor_with_sep10;
 
@@ -51,7 +48,7 @@ mod typed_distribution_separation_tests {
     fn setup_ledger(env: &Env) {
         env.ledger().set(LedgerInfo {
             timestamp: 1_700_000_000,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 100,
             network_id: Default::default(),
             base_reserve: 100,
@@ -62,25 +59,11 @@ mod typed_distribution_separation_tests {
     }
 
     fn setup(env: &Env) -> (AnchorKitContractClient<'static>, Address) {
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        let client = AnchorKitContractClient::new(env, &contract_id);
         let admin = Address::generate(env);
-        client.initialize(&admin, &1_000_u64, &None, &None);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        let client = AnchorKitContractClient::new(env, &contract_id);
+        client.initialize(&1_000_u64, &None, &None);
         (client, admin)
-    }
-
-    /// Returns true when the holder's service record contains `service_type`
-    /// and only that type (i.e. the single-type entitlement bucket is set).
-    fn holder_has_service_only(
-        client: &AnchorKitContractClient,
-        holder: &Address,
-        service_type: u32,
-        other_type: u32,
-    ) -> (bool, bool) {
-        let record = client.get_supported_services(holder);
-        let has_target = record.services.contains(service_type);
-        let has_other = record.services.contains(other_type);
-        (has_target, has_other)
     }
 
     // -----------------------------------------------------------------------

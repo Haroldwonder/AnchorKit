@@ -13,7 +13,7 @@
 use anchorkit::{attestation_signing_digest, AnchorKitContract};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier};
 use soroban_sdk::{
-    testutils::{Ledger, LedgerInfo},
+    testutils::{Address as _, Ledger, LedgerInfo},
     Address, Bytes, Env,
 };
 
@@ -41,8 +41,8 @@ fn fetch_attestation(id: u64) -> FetchedAttestation {
         payload_hash: [
             // SHA-256(subject_xdr || timestamp_be8 || "kyc_approved").
             // Recomputed below so this fixture stays self-contained.
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0,
         ],
         signature: [0; 64],
         issuer_revoked: false,
@@ -57,10 +57,12 @@ fn fetch_registered_key(_issuer: &str, key_bytes: &[u8; 32]) -> [u8; 32] {
 
 fn main() {
     let env = Env::default();
-    let contract_id = env.register_contract(None, AnchorKitContract);
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let contract_id = env.register(AnchorKitContract, (admin,));
     env.ledger().set(LedgerInfo {
         timestamp: 1_800_000_000,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 0,
         network_id: [7u8; 32],
         base_reserve: 0,
@@ -119,9 +121,12 @@ fn main() {
     assert!(verifying_key.verify(&wrong_digest, &signature).is_err());
 
     let now = env.ledger().timestamp();
-    assert!(!attestation.issuer_revoked, "issuer revocation must be checked");
     assert!(
-        attestation.expires_at.map_or(true, |expiry| now <= expiry),
+        !attestation.issuer_revoked,
+        "issuer revocation must be checked"
+    );
+    assert!(
+        attestation.expires_at.is_none_or(|expiry| now <= expiry),
         "attestation must not be expired"
     );
 

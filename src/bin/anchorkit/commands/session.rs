@@ -98,7 +98,7 @@ pub fn run_session_list(format: &str, pretty: bool, limit: Option<u64>) {
                 if idx > 0 {
                     println!("├───────────────────────────────────────────────────────────────");
                 }
-                print_session_compact(&session);
+                print_session_compact(session);
             }
             println!("└───────────────────────────────────────────────────────────────────");
             println!();

@@ -1,4 +1,3 @@
-use super::*;
 use crate::contract::{AnchorKitContract, AnchorKitContractClient};
 use crate::errors::ErrorCode;
 use crate::sep10_test_util::register_attestor_with_sep10;
@@ -11,7 +10,7 @@ use soroban_sdk::{
 fn setup_ledger(env: &Env) {
     env.ledger().set(LedgerInfo {
         timestamp: 1_700_000_000,
-        protocol_version: 21,
+        protocol_version: 26,
         sequence_number: 100,
         network_id: Default::default(),
         base_reserve: 100,
@@ -27,11 +26,10 @@ fn setup_registered_attestor<'a>(env: &'a Env) -> (AnchorKitContractClient<'a>, 
     env.mock_all_auths();
     setup_ledger(env);
 
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(env, &contract_id);
-
     let admin = Address::generate(env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
 
     let attestor = Address::generate(env);
     let secret_bytes: [u8; 32] = [3u8; 32];
@@ -60,7 +58,7 @@ fn test_get_endpoint_not_registered() {
     let unregistered = Address::generate(&env);
     assert_eq!(
         client.try_get_endpoint(&unregistered).unwrap_err().unwrap(),
-        ErrorCode::AttestorNotRegistered,
+        ErrorCode::AttestorNotRegistered.into(),
     );
 }
 
@@ -72,8 +70,11 @@ fn test_set_endpoint_not_attestor() {
     let unregistered = Address::generate(&env);
     let endpoint = String::from_str(&env, "https://example.com");
     assert_eq!(
-        client.try_set_endpoint(&unregistered, &endpoint).unwrap_err().unwrap(),
-        ErrorCode::AttestorNotRegistered,
+        client
+            .try_set_endpoint(&unregistered, &endpoint)
+            .unwrap_err()
+            .unwrap(),
+        ErrorCode::AttestorNotRegistered.into(),
     );
 }
 
@@ -85,7 +86,10 @@ fn test_set_endpoint_invalid_url() {
     // Plain HTTP must be rejected: endpoints are only accepted over HTTPS.
     let invalid = String::from_str(&env, "http://invalid.com");
     assert_eq!(
-        client.try_set_endpoint(&attestor, &invalid).unwrap_err().unwrap(),
-        ErrorCode::InvalidEndpointFormat,
+        client
+            .try_set_endpoint(&attestor, &invalid)
+            .unwrap_err()
+            .unwrap(),
+        ErrorCode::InvalidEndpointFormat.into(),
     );
 }

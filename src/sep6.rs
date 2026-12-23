@@ -3,13 +3,13 @@
 //! Provides normalized service functions for initiating deposits, withdrawals,
 //! and fetching transaction status across different anchors.
 
-
 extern crate alloc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::domain_validator::validate_anchor_domain;
 use crate::errors::{Error, ErrorCode};
+#[cfg(test)]
 use crate::retry::RetryConfig;
 
 // ── Normalized response types ────────────────────────────────────────────────
@@ -17,29 +17,50 @@ use crate::retry::RetryConfig;
 /// Normalized status values across all SEP-6 anchors.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TransactionStatus {
+    /// Transaction created but not yet started.
     Pending,
+    /// Anchor needs more information from the user before it can proceed.
     Incomplete,
+    /// Anchor is waiting for confirmation from an external system (bank, payment rail).
     PendingExternal,
+    /// Anchor is processing the transaction on its side.
     PendingAnchor,
+    /// User must add a Stellar trustline before the asset can be sent.
     PendingTrust,
+    /// User must take some action for the transaction to continue.
     PendingUser,
+    /// User must send the funds to the anchor (or its account) to start the transfer.
     PendingUserTransferStart,
+    /// Transaction finished successfully.
     Completed,
+    /// Transaction was refunded to the user.
     Refunded,
+    /// Transaction (or its quote) expired before completion.
     Expired,
+    /// Transaction failed.
     Error,
+    /// Anchor is waiting for the Stellar network to confirm a payment.
     PendingStellar,
+    /// User must update their SEP-12 customer information.
     PendingCustomerInfoUpdate,
+    /// User must update SEP-9 transaction information (e.g. a missing field).
     PendingTransactionInfoUpdate,
+    /// User sent the funds but the anchor has not received them yet.
     PendingUserTransferComplete,
+    /// No market exists for the requested asset pair.
     NoMarket,
+    /// Requested amount is below the anchor's minimum.
     TooSmall,
+    /// Requested amount is above the anchor's maximum.
     TooLarge,
+    /// Transaction is on hold, usually for manual review or compliance checks.
     OnHold,
+    /// A status value not yet known to this client, preserved verbatim.
     Unknown(String),
 }
 
 impl TransactionStatus {
+    /// Parse an anchor status string, falling back to [`Unknown`](Self::Unknown).
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s {
@@ -93,6 +114,7 @@ impl TransactionStatus {
         )
     }
 
+    /// Return the canonical SEP-6 wire representation of this status.
     pub fn as_str(&self) -> &str {
         match self {
             Self::Pending => "pending",
@@ -177,8 +199,11 @@ pub struct WithdrawalResponse {
 /// Normalized transaction status response.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TransactionStatusResponse {
+    /// Anchor-assigned transaction ID.
     pub transaction_id: String,
+    /// Whether the transaction is a deposit or withdrawal.
     pub kind: TransactionKind,
+    /// Current normalized status.
     pub status: TransactionStatus,
     /// Amount sent by the user (in asset units), if known.
     pub amount_in: Option<u64>,
@@ -193,12 +218,16 @@ pub struct TransactionStatusResponse {
 /// Whether the transaction is a deposit or withdrawal.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TransactionKind {
+    /// The transaction is a SEP-6 deposit (fiat-to-asset).
     Deposit,
+    /// The transaction is a SEP-6 withdrawal (asset-to-fiat).
     Withdrawal,
+    /// A kind value not yet known to this client, preserved verbatim.
     Unknown(String),
 }
 
 impl TransactionKind {
+    /// Parse a kind string, accepting both `withdrawal` and `withdraw`.
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s.to_lowercase().as_str() {
@@ -208,6 +237,7 @@ impl TransactionKind {
         }
     }
 
+    /// Return the canonical SEP-6 string for this kind (e.g. `"deposit"`).
     pub fn as_str(&self) -> &str {
         match self {
             Self::Deposit => "deposit",
@@ -222,12 +252,19 @@ impl TransactionKind {
 /// Raw fields from an anchor's `/deposit` response.
 /// Callers populate only the fields the anchor actually returns.
 pub struct RawDepositResponse {
+    /// Anchor-assigned transaction ID.
     pub transaction_id: String,
+    /// Instructions telling the user how to complete the deposit.
     pub how: String,
+    /// Extra anchor-specific information to show the user, if provided.
     pub extra_info: Option<String>,
+    /// Minimum deposit amount (in asset units), if provided.
     pub min_amount: Option<u64>,
+    /// Maximum deposit amount (in asset units), if provided.
     pub max_amount: Option<u64>,
+    /// Fixed deposit fee in asset units, if provided.
     pub fee_fixed: Option<u64>,
+    /// Percentage deposit fee in basis points, if provided (e.g. `150` = 1.50%).
     pub fee_percent: Option<u32>,
     /// Raw status string from the anchor (e.g. `"pending_external"`).
     pub status: Option<String>,
@@ -243,15 +280,25 @@ pub struct RawDepositResponse {
 
 /// Raw fields from an anchor's `/withdraw` response.
 pub struct RawWithdrawalResponse {
+    /// Anchor-assigned transaction ID.
     pub transaction_id: String,
+    /// Stellar account the user should send funds to.
     pub account_id: String,
+    /// Destination bank/wallet account for the off-chain withdrawal, if provided.
     pub dest_account_id: Option<String>,
+    /// Optional memo to attach to the Stellar payment.
     pub memo: Option<String>,
+    /// Optional memo type (`text`, `id`, `hash`).
     pub memo_type: Option<String>,
+    /// Minimum withdrawal amount (in asset units), if provided.
     pub min_amount: Option<u64>,
+    /// Maximum withdrawal amount (in asset units), if provided.
     pub max_amount: Option<u64>,
+    /// Fee charged for the withdrawal, if provided.
     pub fee_fixed: Option<u64>,
+    /// Percentage fee charged for the withdrawal in basis points, if provided (e.g. `150` = 1.50%).
     pub fee_percent: Option<u32>,
+    /// Raw status string from the anchor (e.g. `"pending_external"`).
     pub status: Option<String>,
     /// Optional HTTPS URL the anchor will POST status-change notifications to
     /// (SEP-6 `on_change_callback` parameter).  Must be a valid `https://` URL.
@@ -260,27 +307,44 @@ pub struct RawWithdrawalResponse {
 
 /// Raw fields from an anchor's `/withdraw-exchange` response.
 pub struct RawWithdrawExchangeResponse {
+    /// Anchor-assigned transaction ID.
     pub transaction_id: String,
+    /// Stellar account the user should send funds to.
     pub account_id: String,
+    /// Destination bank/wallet account for the off-chain withdrawal, if provided.
     pub dest_account_id: Option<String>,
+    /// Optional memo to attach to the Stellar payment.
     pub memo: Option<String>,
+    /// Optional memo type (`text`, `id`, `hash`).
     pub memo_type: Option<String>,
+    /// Minimum withdrawal amount (in asset units), if provided.
     pub min_amount: Option<u64>,
+    /// Maximum withdrawal amount (in asset units), if provided.
     pub max_amount: Option<u64>,
+    /// Fee charged for the withdrawal, if provided.
     pub fee_fixed: Option<u64>,
+    /// Percentage fee charged for the withdrawal in basis points, if provided (e.g. `150` = 1.50%).
     pub fee_percent: Option<u32>,
+    /// Raw status string from the anchor (e.g. `"pending_external"`).
     pub status: Option<String>,
 }
 
 /// Raw fields from an anchor's `/transaction` response.
 #[derive(Clone, Debug)]
 pub struct RawTransactionResponse {
+    /// Anchor-assigned transaction ID.
     pub transaction_id: String,
+    /// Whether the transaction is a deposit or withdrawal (may be missing on some anchors).
     pub kind: Option<String>,
+    /// Current status string from the anchor (e.g. `"pending_external"`).
     pub status: String,
+    /// Amount sent by the user (in asset units), if known.
     pub amount_in: Option<u64>,
+    /// Amount received by the user after fees (in asset units), if known.
     pub amount_out: Option<u64>,
+    /// Fee charged (in asset units), if known.
     pub amount_fee: Option<u64>,
+    /// Human-readable message from the anchor, if any.
     pub message: Option<String>,
 }
 
@@ -383,7 +447,7 @@ fn is_valid_stellar_address(s: &str) -> bool {
 
 fn is_valid_asset_code(s: &str) -> bool {
     let len = s.len();
-    len >= 1 && len <= 12 && s.chars().all(|c| c.is_ascii_alphanumeric())
+    (1..=12).contains(&len) && s.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 /// Validate the optional SEP-6 `on_change_callback` URL.
@@ -409,10 +473,11 @@ fn validate_on_change_callback(callback: Option<&str>) -> Result<(), Error> {
 ///
 /// Returns `true` for transient errors (5xx server errors, timeouts, connection errors).
 /// Returns `false` for client errors (4xx), which are not retryable.
-/// 
+///
 /// - 5xx: Server errors (retryable)
 /// - 4xx: Client errors like 400, 401, 403, 404 (not retryable — don't retry bad requests)
 /// - Network timeouts and connection errors (represented externally) are retryable
+#[cfg(test)]
 pub fn is_http_error_retryable(http_status: u32) -> bool {
     match http_status {
         // 5xx Server errors: retryable
@@ -455,6 +520,7 @@ pub fn is_http_error_retryable(http_status: u32) -> bool {
 ///     |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
 /// );
 /// ```
+#[cfg(test)]
 pub fn fetch_transaction_status_with_retry<F, S>(
     fetch_fn: F,
     retry_config: Option<RetryConfig>,
@@ -478,7 +544,7 @@ where
         sleep_fn,
     );
 
-    raw_result.and_then(|raw| fetch_transaction_status(raw))
+    raw_result.and_then(fetch_transaction_status)
 }
 
 /// Normalize a raw anchor deposit response into a canonical [`DepositResponse`].
@@ -487,7 +553,10 @@ where
 ///
 /// Returns `Err(Error::invalid_transaction_intent())` if required fields are missing.
 /// Returns `Err(Error::ValidationError)` if asset_code is invalid.
-pub fn initiate_deposit(raw: RawDepositResponse, asset_code: &str) -> Result<DepositResponse, Error> {
+pub fn initiate_deposit(
+    raw: RawDepositResponse,
+    asset_code: &str,
+) -> Result<DepositResponse, Error> {
     if !is_valid_asset_code(asset_code) {
         return Err(Error::with_context(
             ErrorCode::ValidationError,
@@ -509,11 +578,13 @@ pub fn initiate_deposit(raw: RawDepositResponse, asset_code: &str) -> Result<Dep
         }
     }
     if let Some(ref url) = raw.on_change_callback {
-        validate_anchor_domain(url).map_err(|_| Error::with_context(
-            ErrorCode::ValidationError,
-            "on_change_callback must be a valid HTTPS URL",
-            url,
-        ))?;
+        validate_anchor_domain(url).map_err(|_| {
+            Error::with_context(
+                ErrorCode::ValidationError,
+                "on_change_callback must be a valid HTTPS URL",
+                url,
+            )
+        })?;
     }
 
     Ok(DepositResponse {
@@ -540,7 +611,10 @@ pub fn initiate_deposit(raw: RawDepositResponse, asset_code: &str) -> Result<Dep
 ///
 /// Returns `Err(Error::invalid_transaction_intent())` if required fields are missing.
 /// Returns `Err(Error::ValidationError)` if asset_code is invalid.
-pub fn initiate_withdrawal(raw: RawWithdrawalResponse, asset_code: &str) -> Result<WithdrawalResponse, Error> {
+pub fn initiate_withdrawal(
+    raw: RawWithdrawalResponse,
+    asset_code: &str,
+) -> Result<WithdrawalResponse, Error> {
     if !is_valid_asset_code(asset_code) {
         return Err(Error::with_context(
             ErrorCode::ValidationError,
@@ -560,11 +634,13 @@ pub fn initiate_withdrawal(raw: RawWithdrawalResponse, asset_code: &str) -> Resu
         ));
     }
     if let Some(ref url) = raw.on_change_callback {
-        validate_anchor_domain(url).map_err(|_| Error::with_context(
-            ErrorCode::ValidationError,
-            "on_change_callback must be a valid HTTPS URL",
-            url,
-        ))?;
+        validate_anchor_domain(url).map_err(|_| {
+            Error::with_context(
+                ErrorCode::ValidationError,
+                "on_change_callback must be a valid HTTPS URL",
+                url,
+            )
+        })?;
     }
 
     Ok(WithdrawalResponse {
@@ -779,11 +855,17 @@ pub struct RawDepositExchangeRequest {
 /// Normalized response for a deposit-exchange initiation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DepositExchangeResponse {
+    /// Anchor-assigned transaction ID.
     pub transaction_id: String,
+    /// Instructions telling the user how to complete the deposit-exchange.
     pub how: String,
+    /// Extra anchor-specific information to show the user, if provided.
     pub extra_info: Option<String>,
+    /// Fixed fee in asset units, if provided.
     pub fee_fixed: Option<u64>,
+    /// Percentage fee in basis points, if provided (e.g. `150` = 1.50%).
     pub fee_percent: Option<u32>,
+    /// Normalized transaction status.
     pub status: TransactionStatus,
 }
 
@@ -829,7 +911,11 @@ pub fn deposit_exchange(
         extra_info: raw.extra_info,
         fee_fixed: raw.fee_fixed,
         fee_percent: raw.fee_percent,
-        status: raw.status.as_deref().map(TransactionStatus::from_str).unwrap_or(TransactionStatus::Pending),
+        status: raw
+            .status
+            .as_deref()
+            .map(TransactionStatus::from_str)
+            .unwrap_or(TransactionStatus::Pending),
     })
 }
 
@@ -837,7 +923,9 @@ pub fn deposit_exchange(
 
 /// Asset limit info used by `validate_amount`.
 pub struct AssetLimits {
+    /// Minimum amount the anchor accepts, in asset units.
     pub min_amount: u64,
+    /// Maximum amount the anchor accepts, in asset units.
     pub max_amount: u64,
 }
 
@@ -857,13 +945,16 @@ pub fn validate_amount(amount: u64, limits: &AssetLimits) -> Result<(), Error> {
 /// Operation type for fee estimation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FeeOperation {
+    /// Fee for a deposit into the anchor.
     Deposit,
+    /// Fee for a withdrawal out of the anchor.
     Withdrawal,
 }
 
 /// A single fee schedule (fixed fee plus percentage).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FeeSchedule {
+    /// Fixed fee in asset units.
     pub fee_fixed: u64,
     /// Fee percentage in basis points (e.g. `150` = 1.50%).
     pub fee_percent_bps: u32,
@@ -872,15 +963,20 @@ pub struct FeeSchedule {
 /// Anchor fee data used by `get_fee_estimate`, with separate deposit and
 /// withdrawal schedules selected by `FeeOperation`.
 pub struct AnchorFeeData {
+    /// Fee schedule applied to deposits.
     pub deposit: FeeSchedule,
+    /// Fee schedule applied to withdrawals.
     pub withdrawal: FeeSchedule,
 }
 
 /// Estimated fee for a given asset, amount, and operation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FeeEstimate {
+    /// Total fee in asset units (fixed fee plus percentage fee).
     pub total_fee: u64,
+    /// Fixed portion of the fee, in asset units.
     pub fee_fixed: u64,
+    /// Percentage portion of the fee, in basis points (e.g. `150` = 1.50%).
     pub fee_percent_bps: u32,
 }
 
@@ -895,7 +991,11 @@ pub fn get_fee_estimate(
     fee_data: &AnchorFeeData,
 ) -> Result<FeeEstimate, Error> {
     if !is_valid_asset_code(asset_code) {
-        return Err(Error::with_context(ErrorCode::ValidationError, "Invalid asset code", asset_code));
+        return Err(Error::with_context(
+            ErrorCode::ValidationError,
+            "Invalid asset code",
+            asset_code,
+        ));
     }
     if amount == 0 {
         return Err(Error::invalid_amount());
@@ -913,17 +1013,26 @@ pub fn get_fee_estimate(
     }
     let percent_fee = (amount as u128 * schedule.fee_percent_bps as u128 / 10_000) as u64;
     let total_fee = schedule.fee_fixed.saturating_add(percent_fee);
-    Ok(FeeEstimate { total_fee, fee_fixed: schedule.fee_fixed, fee_percent_bps: schedule.fee_percent_bps })
+    Ok(FeeEstimate {
+        total_fee,
+        fee_fixed: schedule.fee_fixed,
+        fee_percent_bps: schedule.fee_percent_bps,
+    })
 }
 
 // ── #653 get_transactions ─────────────────────────────────────────────────────
 
 /// Filters for the SEP-6 `/transactions` endpoint.
 pub struct TransactionFilters {
+    /// Stellar account whose transactions to list.
     pub account: String,
+    /// Asset code to filter by (e.g. `"USDC"`).
     pub asset_code: String,
+    /// Only return transactions in this status, if set.
     pub status: Option<TransactionStatus>,
+    /// Maximum number of transactions to return.
     pub limit: u32,
+    /// Pagination cursor from a previous response, if continuing a listing.
     pub cursor: Option<String>,
 }
 
@@ -943,10 +1052,16 @@ pub fn get_transactions(
     };
     let status_filter = filters.status;
     let limit = req.limit;
-    let all = list_transactions(RawTransactionListRequest { limit: u32::MAX, ..req }, raw_items)?;
+    let all = list_transactions(
+        RawTransactionListRequest {
+            limit: u32::MAX,
+            ..req
+        },
+        raw_items,
+    )?;
     Ok(all
         .into_iter()
-        .filter(|tx| status_filter.as_ref().map_or(true, |s| tx.status == *s))
+        .filter(|tx| status_filter.as_ref().is_none_or(|s| tx.status == *s))
         .take(limit as usize)
         .collect())
 }
@@ -1033,7 +1148,9 @@ pub struct Sep6InfoResponse {
 /// anchors which omit it, in which case it defaults to an empty string.
 #[derive(Clone, Debug, Default)]
 pub struct RawSep6Field {
+    /// Human-readable description of what the anchor expects, if provided.
     pub description: String,
+    /// Whether the field may be omitted by the user.
     pub optional: bool,
     /// Allowed values, if the anchor enumerates them.
     pub choices: Vec<String>,
@@ -1042,10 +1159,15 @@ pub struct RawSep6Field {
 /// Raw deposit-operation block for a single asset from `/info`.
 #[derive(Clone, Debug, Default)]
 pub struct RawSep6DepositInfo {
+    /// Whether the anchor accepts deposits for this asset.
     pub enabled: bool,
+    /// Minimum deposit amount in asset units, if declared.
     pub min_amount: Option<u64>,
+    /// Maximum deposit amount in asset units, if declared.
     pub max_amount: Option<u64>,
+    /// Fixed deposit fee in asset units, if declared.
     pub fee_fixed: Option<u64>,
+    /// Deposit fee as a percentage, in basis points, if declared.
     pub fee_percent: Option<u32>,
     /// KYC / payment fields the anchor declares for deposits.
     /// Key is the field name (e.g. `"email_address"`).
@@ -1055,10 +1177,15 @@ pub struct RawSep6DepositInfo {
 /// Raw withdraw-operation block for a single asset from `/info`.
 #[derive(Clone, Debug, Default)]
 pub struct RawSep6WithdrawInfo {
+    /// Whether the anchor accepts withdrawals for this asset.
     pub enabled: bool,
+    /// Minimum withdrawal amount in asset units, if declared.
     pub min_amount: Option<u64>,
+    /// Maximum withdrawal amount in asset units, if declared.
     pub max_amount: Option<u64>,
+    /// Fixed withdrawal fee in asset units, if declared.
     pub fee_fixed: Option<u64>,
+    /// Withdrawal fee as a percentage, in basis points, if declared.
     pub fee_percent: Option<u32>,
     /// KYC / payment fields the anchor declares for withdrawals.
     /// Key is the field name (e.g. `"dest"`).
@@ -1100,6 +1227,8 @@ pub struct RawSep6InfoResponse {
 // ── Normalization ─────────────────────────────────────────────────────────────
 
 /// Normalize a single [`RawSep6Field`] with its name into a typed [`Sep6Field`].
+// Only reachable through `fetch_sep6_info`, which is not yet re-exported in `lib.rs`.
+#[allow(dead_code)]
 fn normalize_sep6_field(name: String, raw: RawSep6Field) -> Result<Sep6Field, Error> {
     if name.is_empty() {
         return Err(Error::with_context(
@@ -1132,6 +1261,9 @@ fn normalize_sep6_field(name: String, raw: RawSep6Field) -> Result<Sep6Field, Er
 /// An asset that has no deposit *and* no withdraw block is accepted — some
 /// anchors list assets as placeholders before they go live.  Callers can
 /// inspect `deposit_enabled` / `withdraw_enabled` to filter them.
+// Kept as the public entry point of the SEP-6 `/info` feature; `lib.rs` just
+// has not re-exported it yet, so nothing in-crate calls it.
+#[allow(dead_code)]
 pub fn fetch_sep6_info(raw: RawSep6InfoResponse) -> Result<Sep6InfoResponse, Error> {
     let mut assets = Vec::new();
 
@@ -1152,7 +1284,14 @@ pub fn fetch_sep6_info(raw: RawSep6InfoResponse) -> Result<Sep6InfoResponse, Err
             deposit_fee_percent,
             raw_deposit_fields,
         ) = match entry.deposit {
-            Some(d) => (d.enabled, d.min_amount, d.max_amount, d.fee_fixed, d.fee_percent, d.fields),
+            Some(d) => (
+                d.enabled,
+                d.min_amount,
+                d.max_amount,
+                d.fee_fixed,
+                d.fee_percent,
+                d.fields,
+            ),
             None => (false, None, None, None, None, Vec::new()),
         };
 
@@ -1164,7 +1303,14 @@ pub fn fetch_sep6_info(raw: RawSep6InfoResponse) -> Result<Sep6InfoResponse, Err
             withdraw_fee_percent,
             raw_withdraw_fields,
         ) = match entry.withdraw {
-            Some(w) => (w.enabled, w.min_amount, w.max_amount, w.fee_fixed, w.fee_percent, w.fields),
+            Some(w) => (
+                w.enabled,
+                w.min_amount,
+                w.max_amount,
+                w.fee_fixed,
+                w.fee_percent,
+                w.fields,
+            ),
             None => (false, None, None, None, None, Vec::new()),
         };
 
@@ -1216,6 +1362,8 @@ pub fn fetch_sep6_info(raw: RawSep6InfoResponse) -> Result<Sep6InfoResponse, Err
 /// | 5xx         | `ServerError`          |
 /// | 2xx         | calls `response_fn()`  |
 /// | other       | `ValidationError`      |
+// Companion to `fetch_sep6_info` for the same not-yet-re-exported feature.
+#[allow(dead_code)]
 pub fn handle_sep6_info_http_status<T>(
     http_status: u32,
     response_fn: impl FnOnce() -> Result<T, Error>,
@@ -1241,11 +1389,25 @@ mod tests {
     #[test]
     fn all_sep6_statuses_round_trip() {
         let all = [
-            "pending_user_transfer_start", "pending_user_transfer_complete",
-            "pending_external", "pending_anchor", "pending_stellar", "pending_trust",
-            "pending_user", "pending_customer_info_update",
-            "pending_transaction_info_update", "incomplete", "no_market", "too_small",
-            "too_large", "completed", "refunded", "expired", "error", "on_hold", "pending",
+            "pending_user_transfer_start",
+            "pending_user_transfer_complete",
+            "pending_external",
+            "pending_anchor",
+            "pending_stellar",
+            "pending_trust",
+            "pending_user",
+            "pending_customer_info_update",
+            "pending_transaction_info_update",
+            "incomplete",
+            "no_market",
+            "too_small",
+            "too_large",
+            "completed",
+            "refunded",
+            "expired",
+            "error",
+            "on_hold",
+            "pending",
         ];
         for s in all {
             let st = TransactionStatus::from_str(s);
@@ -1359,7 +1521,10 @@ mod tests {
     fn test_initiate_deposit_missing_fields_returns_error() {
         let mut raw = raw_deposit();
         raw.transaction_id = "".to_string();
-        assert_eq!(initiate_deposit(raw, "USDC"), Err(Error::invalid_transaction_intent()));
+        assert_eq!(
+            initiate_deposit(raw, "USDC"),
+            Err(Error::invalid_transaction_intent())
+        );
     }
 
     #[test]
@@ -1375,7 +1540,7 @@ mod tests {
         // 56 chars, starts with 'G', all ASCII alphanumeric — but lowercase is not
         // part of the Base32 alphabet, so this must be rejected.
         let mut raw = raw_deposit();
-        raw.depositor_account = Some(("G".to_string() + &"a".repeat(55)));
+        raw.depositor_account = Some("G".to_string() + &"a".repeat(55));
         let err = initiate_deposit(raw, "USDC").unwrap_err();
         assert_eq!(err.code, ErrorCode::ValidationError);
     }
@@ -1386,7 +1551,8 @@ mod tests {
         // transposed, which flips the CRC16 checksum without changing the length
         // or the (still-valid) Base32 alphabet.
         let mut raw = raw_deposit();
-        raw.depositor_account = Some("GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZY".to_string());
+        raw.depositor_account =
+            Some("GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZY".to_string());
         let err = initiate_deposit(raw, "USDC").unwrap_err();
         assert_eq!(err.code, ErrorCode::ValidationError);
     }
@@ -1395,7 +1561,8 @@ mod tests {
     fn test_initiate_deposit_valid_stellar_address_accepted() {
         let mut raw = raw_deposit();
         // 56-char G-address with a valid Base32 encoding and CRC16 checksum
-        raw.depositor_account = Some("GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZX".to_string());
+        raw.depositor_account =
+            Some("GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZX".to_string());
         assert!(initiate_deposit(raw, "USDC").is_ok());
     }
 
@@ -1467,7 +1634,10 @@ mod tests {
         let mut raw = raw_tx_status();
         raw.status = "some_unknown_status".to_string();
         let resp = fetch_transaction_status(raw).unwrap();
-        assert_eq!(resp.status, TransactionStatus::Unknown("some_unknown_status".to_string()));
+        assert_eq!(
+            resp.status,
+            TransactionStatus::Unknown("some_unknown_status".to_string())
+        );
     }
 
     #[test]
@@ -1487,14 +1657,22 @@ mod tests {
         for s in &["Withdrawal", "WITHDRAWAL", "Withdraw", "WITHDRAW"] {
             let mut r = raw_tx_status();
             r.kind = Some(s.to_string());
-            assert_eq!(fetch_transaction_status(r).unwrap().kind, TransactionKind::Withdrawal, "failed for {s}");
+            assert_eq!(
+                fetch_transaction_status(r).unwrap().kind,
+                TransactionKind::Withdrawal,
+                "failed for {s}"
+            );
         }
 
         // Mixed-case deposit variants
         for s in &["Deposit", "DEPOSIT", "deposit"] {
             let mut r = raw_tx_status();
             r.kind = Some(s.to_string());
-            assert_eq!(fetch_transaction_status(r).unwrap().kind, TransactionKind::Deposit, "failed for {s}");
+            assert_eq!(
+                fetch_transaction_status(r).unwrap().kind,
+                TransactionKind::Deposit,
+                "failed for {s}"
+            );
         }
     }
 
@@ -1508,9 +1686,18 @@ mod tests {
 
     #[test]
     fn test_transaction_kind_from_str_roundtrip() {
-        assert_eq!(TransactionKind::from_str("deposit"), TransactionKind::Deposit);
-        assert_eq!(TransactionKind::from_str("withdrawal"), TransactionKind::Withdrawal);
-        assert_eq!(TransactionKind::from_str("withdraw"), TransactionKind::Withdrawal);
+        assert_eq!(
+            TransactionKind::from_str("deposit"),
+            TransactionKind::Deposit
+        );
+        assert_eq!(
+            TransactionKind::from_str("withdrawal"),
+            TransactionKind::Withdrawal
+        );
+        assert_eq!(
+            TransactionKind::from_str("withdraw"),
+            TransactionKind::Withdrawal
+        );
         assert_eq!(
             TransactionKind::from_str("future_value"),
             TransactionKind::Unknown("future_value".to_string())
@@ -1704,10 +1891,7 @@ mod tests {
 
     #[test]
     fn test_list_transactions_returns_all_items() {
-        let items = alloc::vec![
-            make_raw_tx("t1", "completed"),
-            make_raw_tx("t2", "pending"),
-        ];
+        let items = alloc::vec![make_raw_tx("t1", "completed"), make_raw_tx("t2", "pending"),];
         let result = list_transactions(base_req(), items).unwrap();
         assert_eq!(result.len(), 2);
         assert_eq!(result[0].transaction_id, "t1");
@@ -1845,10 +2029,10 @@ mod tests {
         // Test that custom retry config is respected
         let raw = raw_tx_status();
         let custom_config = RetryConfig::new(
-            5,      // max_attempts
-            50,     // base_delay_ms
-            2000,   // max_delay_ms
-            2,      // backoff_multiplier
+            5,    // max_attempts
+            50,   // base_delay_ms
+            2000, // max_delay_ms
+            2,    // backoff_multiplier
         );
         let mut sleep_calls = 0;
 
@@ -1916,13 +2100,19 @@ mod tests {
         );
 
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err().code, ErrorCode::InvalidTransactionIntent);
+        assert_eq!(
+            result.unwrap_err().code,
+            ErrorCode::InvalidTransactionIntent
+        );
         assert_eq!(attempt_count, 1); // Normalization errors don't retry
     }
 
     #[test]
     fn test_fetch_transaction_status_with_retry_non_retryable_error_single_attempt() {
-        for code in [ErrorCode::ValidationError, ErrorCode::InvalidTransactionIntent] {
+        for code in [
+            ErrorCode::ValidationError,
+            ErrorCode::InvalidTransactionIntent,
+        ] {
             let mut attempts = 0;
             let mut sleeps = 0;
             let result = fetch_transaction_status_with_retry(
@@ -1947,7 +2137,11 @@ mod tests {
             let mut delays = Vec::new();
             let _ = fetch_transaction_status_with_retry(
                 |_attempt| {
-                    Err(Error::with_context(ErrorCode::ServerError, "503", "HTTP 503"))
+                    Err(Error::with_context(
+                        ErrorCode::ServerError,
+                        "503",
+                        "HTTP 503",
+                    ))
                 },
                 Some(config.clone()),
                 seed,
@@ -2038,74 +2232,119 @@ mod tests {
     fn test_deposit_exchange_invalid_source_asset() {
         let mut req = exchange_req();
         req.source_asset = "".to_string();
-        assert_eq!(deposit_exchange(req, raw_deposit()).unwrap_err().code, ErrorCode::ValidationError);
+        assert_eq!(
+            deposit_exchange(req, raw_deposit()).unwrap_err().code,
+            ErrorCode::ValidationError
+        );
     }
 
     #[test]
     fn test_deposit_exchange_invalid_destination_asset() {
         let mut req = exchange_req();
         req.destination_asset = "toolongassetcode".to_string();
-        assert_eq!(deposit_exchange(req, raw_deposit()).unwrap_err().code, ErrorCode::ValidationError);
+        assert_eq!(
+            deposit_exchange(req, raw_deposit()).unwrap_err().code,
+            ErrorCode::ValidationError
+        );
     }
 
     #[test]
     fn test_deposit_exchange_zero_amount_returns_invalid_amount() {
         let mut req = exchange_req();
         req.amount = 0;
-        assert_eq!(deposit_exchange(req, raw_deposit()).unwrap_err().code, ErrorCode::InvalidAmount);
+        assert_eq!(
+            deposit_exchange(req, raw_deposit()).unwrap_err().code,
+            ErrorCode::InvalidAmount
+        );
     }
 
     #[test]
     fn test_deposit_exchange_missing_transaction_id() {
         let mut raw = raw_deposit();
         raw.transaction_id = "".to_string();
-        assert_eq!(deposit_exchange(exchange_req(), raw).unwrap_err().code, ErrorCode::InvalidTransactionIntent);
+        assert_eq!(
+            deposit_exchange(exchange_req(), raw).unwrap_err().code,
+            ErrorCode::InvalidTransactionIntent
+        );
     }
 
     // ── validate_amount tests (#651) ─────────────────────────────────────────
 
     #[test]
     fn test_validate_amount_within_limits() {
-        let limits = AssetLimits { min_amount: 10, max_amount: 1000 };
+        let limits = AssetLimits {
+            min_amount: 10,
+            max_amount: 1000,
+        };
         assert!(validate_amount(100, &limits).is_ok());
     }
 
     #[test]
     fn test_validate_amount_at_min() {
-        let limits = AssetLimits { min_amount: 10, max_amount: 1000 };
+        let limits = AssetLimits {
+            min_amount: 10,
+            max_amount: 1000,
+        };
         assert!(validate_amount(10, &limits).is_ok());
     }
 
     #[test]
     fn test_validate_amount_at_max() {
-        let limits = AssetLimits { min_amount: 10, max_amount: 1000 };
+        let limits = AssetLimits {
+            min_amount: 10,
+            max_amount: 1000,
+        };
         assert!(validate_amount(1000, &limits).is_ok());
     }
 
     #[test]
     fn test_validate_amount_below_min() {
-        let limits = AssetLimits { min_amount: 10, max_amount: 1000 };
-        assert_eq!(validate_amount(5, &limits).unwrap_err().code, ErrorCode::InvalidAmount);
+        let limits = AssetLimits {
+            min_amount: 10,
+            max_amount: 1000,
+        };
+        assert_eq!(
+            validate_amount(5, &limits).unwrap_err().code,
+            ErrorCode::InvalidAmount
+        );
     }
 
     #[test]
     fn test_validate_amount_above_max() {
-        let limits = AssetLimits { min_amount: 10, max_amount: 1000 };
-        assert_eq!(validate_amount(2000, &limits).unwrap_err().code, ErrorCode::InvalidAmount);
+        let limits = AssetLimits {
+            min_amount: 10,
+            max_amount: 1000,
+        };
+        assert_eq!(
+            validate_amount(2000, &limits).unwrap_err().code,
+            ErrorCode::InvalidAmount
+        );
     }
 
     #[test]
     fn test_validate_amount_zero() {
-        let limits = AssetLimits { min_amount: 10, max_amount: 1000 };
-        assert_eq!(validate_amount(0, &limits).unwrap_err().code, ErrorCode::InvalidAmount);
+        let limits = AssetLimits {
+            min_amount: 10,
+            max_amount: 1000,
+        };
+        assert_eq!(
+            validate_amount(0, &limits).unwrap_err().code,
+            ErrorCode::InvalidAmount
+        );
     }
 
     // ── get_fee_estimate tests (#652) ────────────────────────────────────────
 
     fn fee_data() -> AnchorFeeData {
         AnchorFeeData {
-            deposit: FeeSchedule { fee_fixed: 5, fee_percent_bps: 100 },     // 1%
-            withdrawal: FeeSchedule { fee_fixed: 2, fee_percent_bps: 200 },  // 2%
+            deposit: FeeSchedule {
+                fee_fixed: 5,
+                fee_percent_bps: 100,
+            }, // 1%
+            withdrawal: FeeSchedule {
+                fee_fixed: 2,
+                fee_percent_bps: 200,
+            }, // 2%
         }
     }
 
@@ -2138,7 +2377,9 @@ mod tests {
     #[test]
     fn test_get_fee_estimate_zero_amount() {
         assert_eq!(
-            get_fee_estimate("USDC", 0, FeeOperation::Deposit, &fee_data()).unwrap_err().code,
+            get_fee_estimate("USDC", 0, FeeOperation::Deposit, &fee_data())
+                .unwrap_err()
+                .code,
             ErrorCode::InvalidAmount
         );
     }
@@ -2146,7 +2387,9 @@ mod tests {
     #[test]
     fn test_get_fee_estimate_invalid_asset_code() {
         assert_eq!(
-            get_fee_estimate("", 100, FeeOperation::Deposit, &fee_data()).unwrap_err().code,
+            get_fee_estimate("", 100, FeeOperation::Deposit, &fee_data())
+                .unwrap_err()
+                .code,
             ErrorCode::ValidationError
         );
     }
@@ -2181,7 +2424,9 @@ mod tests {
         f.status = Some(TransactionStatus::Completed);
         let result = get_transactions(f, items).unwrap();
         assert_eq!(result.len(), 2);
-        assert!(result.iter().all(|tx| tx.status == TransactionStatus::Completed));
+        assert!(result
+            .iter()
+            .all(|tx| tx.status == TransactionStatus::Completed));
     }
 
     #[test]
@@ -2193,7 +2438,10 @@ mod tests {
             limit: 10,
             cursor: None,
         };
-        assert_eq!(get_transactions(f, alloc::vec![]).unwrap_err().code, ErrorCode::ValidationError);
+        assert_eq!(
+            get_transactions(f, alloc::vec![]).unwrap_err().code,
+            ErrorCode::ValidationError
+        );
     }
 
     #[test]
@@ -2226,10 +2474,16 @@ mod tests {
     fn test_withdrawal_invalid_account_id_rejected() {
         let mut raw = raw_withdrawal();
         raw.account_id = "GABC123".to_string();
-        assert_eq!(initiate_withdrawal(raw, "USDC").unwrap_err().code, ErrorCode::ValidationError);
+        assert_eq!(
+            initiate_withdrawal(raw, "USDC").unwrap_err().code,
+            ErrorCode::ValidationError
+        );
         let mut raw = raw_withdraw_exchange();
         raw.account_id = "GABC123".to_string();
-        assert_eq!(withdraw_exchange(raw, "USD", "USDC").unwrap_err().code, ErrorCode::ValidationError);
+        assert_eq!(
+            withdraw_exchange(raw, "USD", "USDC").unwrap_err().code,
+            ErrorCode::ValidationError
+        );
         assert!(initiate_withdrawal(raw_withdrawal(), "USDC").is_ok());
     }
 

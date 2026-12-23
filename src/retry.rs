@@ -1,4 +1,5 @@
 extern crate alloc;
+
 use alloc::vec::Vec;
 
 /// Retry configuration for off-chain anchor requests.
@@ -34,6 +35,9 @@ impl Default for RetryConfig {
 }
 
 impl RetryConfig {
+    /// Build a retry configuration with the given backoff parameters.
+    ///
+    /// Panics if `max_attempts` is zero.
     pub fn new(
         max_attempts: u32,
         base_delay_ms: u64,
@@ -51,6 +55,7 @@ impl RetryConfig {
         }
     }
 
+    /// Set the list of error codes that should never be retried.
     pub fn with_non_retryable(mut self, codes: Vec<u32>) -> Self {
         self.non_retryable = codes;
         self
@@ -135,6 +140,7 @@ pub fn is_retryable(code: u32) -> bool {
 /// Return `None` when the error type has no numeric code; in that case only
 /// the caller-supplied `retryable` callback decides whether to retry.
 pub trait RetryErrorCode {
+    /// Numeric error code, or `None` when the error has no code.
     fn error_code(&self) -> Option<u32>;
 }
 
@@ -211,30 +217,6 @@ where
 #[cfg(test)]
 mod retry_tests {
     use super::*;
-    use alloc::vec::Vec;
-
-    #[derive(Debug, PartialEq)]
-    enum TestError {
-        Transient,
-        Permanent,
-    }
-
-    impl RetryErrorCode for TestError {
-        fn error_code(&self) -> Option<u32> {
-            None
-        }
-    }
-
-    #[derive(Debug, PartialEq)]
-    struct CodedError {
-        code: u32,
-    }
-
-    impl RetryErrorCode for CodedError {
-        fn error_code(&self) -> Option<u32> {
-            Some(self.code)
-        }
-    }
 
     #[test]
     fn is_retryable_classification_table() {

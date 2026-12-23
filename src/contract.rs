@@ -1,8 +1,3 @@
-use soroban_sdk::{
-    contract, contractimpl, contracttype, panic_with_error, symbol_short, Address, Bytes, BytesN,
-    Env, String, Symbol, Vec,
-};
-
 //! Soroban contract implementation for AnchorKit.
 //!
 //! This module hosts the `AnchorKitContract` entry point and all of its
@@ -11,15 +6,27 @@ use soroban_sdk::{
 //! [`crate::lib`]; the generated Soroban client is re-exported publicly for
 //! downstream consumers.
 
+// The soroban `#[contracttype]` / `#[contracterror]` macros generate a sibling
+// `impl` block with a public `spec_xdr()` function that rustc's `missing_docs`
+// lint flags. That generated impl cannot carry a doc comment or an item-level
+// `#[allow]` from user code, so this module opts out of `missing_docs` (scoped
+// to this file only). All hand-written public items here remain documented.
+#![allow(missing_docs)]
+#![allow(clippy::too_many_arguments)]
+
+use soroban_sdk::{
+    contract, contractimpl, contracttype, panic_with_error, symbol_short, Address, Bytes, BytesN,
+    Env, String, Symbol, Vec,
+};
+
 use crate::deterministic_hash::{compute_payload_hash, verify_payload_hash};
 use crate::domain_validator::validate_anchor_domain;
 use crate::errors::ErrorCode;
 use crate::sep10_jwt;
 use crate::storage::{
-    StorageKey,
-    key_admin, key_counter, key_session_counter, key_quote_counter,
-    key_audit_counter, key_anchor_list, key_clock_skew, key_health_threshold, key_replay_window,
-    key_audit_log_offset, key_total_count,
+    key_admin, key_anchor_list, key_attestor_count, key_attestor_list, key_audit_counter,
+    key_audit_log_offset, key_clock_skew, key_counter, key_health_threshold, key_quote_counter,
+    key_replay_window, key_session_counter, key_total_count, StorageKey,
 };
 
 // ---------------------------------------------------------------------------
@@ -27,20 +34,24 @@ use crate::storage::{
 // ---------------------------------------------------------------------------
 
 pub use crate::types::{
-    AnchorMetadata, AnchorServices, AssetInfo, Attestation, AttestationSchema, AuditLog,
-    CachedToml, CapabilitiesCache, CredentialPolicy, FiatCurrency, HealthStatus, MetadataCache,
-    OperationContext, Quote, RequestId, RoutingOptions, RoutingRequest, Session, StellarToml,
-    StoredCredential, TracingSpan,
-    SERVICE_DEPOSITS, SERVICE_WITHDRAWALS, SERVICE_QUOTES, SERVICE_KYC, SERVICE_EXCHANGE_QUOTES, ServiceType,
+    AnchorMetadata, AnchorServices, AssetInfo, Attestation, AttestationPage, AttestationSchema,
+    AuditLog, CachedToml, CapabilitiesCache, ContractConfig, ContractHealth, CredentialPolicy,
+    FiatCurrency, HealthStatus, MetadataCache, OperationContext, Quote, RequestId, RouteCandidate,
+    RoutingOptions, RoutingRequest, Session, StellarToml, StoredCredential, TracingSpan,
+    SERVICE_DEPOSITS, SERVICE_EXCHANGE_QUOTES, SERVICE_KYC, SERVICE_QUOTES, SERVICE_WITHDRAWALS,
 };
 
 /// One attestation payload within a batch submission.
 #[contracttype]
 #[derive(Clone)]
 pub struct AttestationInput {
+    /// The subject (issuer) of the attestation.
     pub subject: Address,
+    /// Ledger timestamp when the attestation was created.
     pub timestamp: u64,
+    /// Hash of the attested payload (32 bytes).
     pub payload_hash: Bytes,
+    /// Ed25519 signature over the payload by the attestor.
     pub signature: Bytes,
     /// Optional ID of a registered payload schema (#1514).
     pub schema_id: Option<Symbol>,
@@ -62,20 +73,47 @@ pub struct RoutingAnchorMeta {
     pub is_active: bool,
 }
 
-
 const MIN_TEMP_TTL: u32 = 15; // min_temp_entry_ttl - 1
-const LEDGER_PERIOD_SECS: u64 = 5; // approximate seconds per ledger
 
 use crate::events::{
-    AdminTransferCancelled, AdminTransferred, AnchorDeactivated, AttestationExpiryExtended,
-    AttestationRevoked, AttestEvent, AuditLogEvent, AuditLogPruned, ContractPaused,
-    ContractUnpaused, EndpointUpdated,
-    QuoteReceivedEvent, QuoteSubmitEvent, SessionCreatedEvent,
+    AdminTransferCancelled,
+    AdminTransferred,
+    AnchorDeactivated,
     // #1361 – new admin governance events
-    AnchorJurisdictionSet, AnchorMetadataSet, ContractUpgraded, AttestorRateLimitSet, CapabilitiesCached,
-    CredentialPolicySet, CredentialRotated, CredentialStored, HealthStatusUpdated,
-    HealthThresholdSet, MetadataCached, RateLimitConfigUpdated, SchemaRegistered, SchemaRemoved,
-    Sep10KeyAdded, Sep10KeyRemoved,
+    AnchorJurisdictionSet,
+    AnchorMetadataSet,
+    AnchorReactivated,
+    AnchorRemoved,
+    AttestEvent,
+    AttestationExpiryExtended,
+    AttestationRevoked,
+    AttestorRateLimitSet,
+    AttestorSuspended,
+    AttestorUnsuspended,
+    AuditLogEvent,
+    AuditLogPruned,
+    CapabilitiesCached,
+    ClockSkewUpdated,
+    ContractPaused,
+    ContractUnpaused,
+    ContractUpgraded,
+    CredentialPolicySet,
+    CredentialRotated,
+    CredentialStored,
+    EndpointUpdated,
+    HealthStatusUpdated,
+    HealthThresholdSet,
+    MaxPageSizeUpdated,
+    MetadataCached,
+    QuoteCancelledEvent,
+    QuoteReceivedEvent,
+    QuoteSubmitEvent,
+    RateLimitConfigUpdated,
+    ReplayWindowUpdated,
+    SchemaRegistered,
+    SchemaRemoved,
+    Sep10KeyAdded,
+    SessionCreatedEvent,
 };
 
 // ---------------------------------------------------------------------------
@@ -170,6 +208,9 @@ pub const CONTRACT_VERSION: &str = "0.1.0";
 /// Maximum number of attestors that can be registered simultaneously.
 pub const MAX_ATTESTORS: u64 = 100;
 
+/// Maximum number of anchors kept in the cached-anchor list (`CANCHORS`).
+pub const MAX_CACHED_ANCHORS: u32 = (MAX_ATTESTORS * 2) as u32;
+
 /// Maximum number of attestation IDs accepted by `revoke_attestations`.
 pub const MAX_REVOKE_BATCH_SIZE: u32 = 50;
 
@@ -197,20 +238,40 @@ fn pending_admin_key(env: &Env) -> soroban_sdk::Vec<soroban_sdk::Symbol> {
     soroban_sdk::vec![env, symbol_short!("PADMIN")]
 }
 
-
-
 // ---------------------------------------------------------------------------
 // Contract
 // ---------------------------------------------------------------------------
 
+/// Main contract entry point. All public methods are exposed via the
+/// `#[contractimpl]` impl below.
 #[contract]
 pub struct AnchorKitContract;
 
 #[contractimpl]
 #[allow(clippy::too_many_arguments)]
 impl AnchorKitContract {
+    /// Deploy-time constructor: writes the admin atomically with deployment.
+    ///
+    /// Doing this here (instead of inside `initialize`) closes the front-run
+    /// window where someone else could call `initialize` first and claim the
+    /// admin slot (#1346). `initialize` then reads the admin back and finishes
+    /// the remaining setup.
+    #[allow(clippy::too_many_arguments)]
+    pub fn __constructor(env: Env, admin: Address) {
+        if admin == env.current_contract_address() {
+            panic_with_error!(&env, ErrorCode::ValidationError);
+        }
+        admin.require_auth();
+        let inst = env.storage().instance();
+        inst.set(&key_admin(&env), &admin);
+        inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
+    }
+
     pub fn get_attestation_count(env: Env) -> u64 {
-        env.storage().instance().get(&key_total_count(&env)).unwrap_or(0)
+        env.storage()
+            .instance()
+            .get(&key_total_count(&env))
+            .unwrap_or(0)
     }
 
     /// Number of non-revoked attestations recorded for a subject.
@@ -296,13 +357,13 @@ impl AnchorKitContract {
         inst.set(&pending_admin_key(&env), &new_admin);
         inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
         let current = Self::get_admin(env.clone());
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("proposed")),
             AdminTransferProposed {
                 current_admin: current,
                 new_admin,
             },
-        );
+        ));
     }
 
     /// Accept admin transfer (pending admin only). Updates admin, clears pending.
@@ -317,14 +378,14 @@ impl AnchorKitContract {
         inst.set(&key_admin(&env), &pending);
         inst.remove(&pending_admin_key(&env));
         inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("transf")),
             AdminTransferred {
                 old_admin,
                 new_admin: pending,
                 timestamp,
             },
-        );
+        ));
     }
 
     /// Cancel a pending admin proposal (current admin only).
@@ -342,14 +403,14 @@ impl AnchorKitContract {
         inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
         let admin = Self::get_admin(env.clone());
         let timestamp = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("cancel")),
             AdminTransferCancelled {
                 admin,
                 cancelled_proposed: cancelled,
                 timestamp,
             },
-        );
+        ));
     }
 
     pub fn get_admin(env: Env) -> Address {
@@ -377,12 +438,20 @@ impl AnchorKitContract {
         }
         let old = Self::get_max_page_size(env.clone());
         let admin = Self::get_admin(env.clone());
-        env.storage().instance().set(&StorageKey::MaxPageSize, &max_page_size);
-        env.storage().instance().extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
-        env.events().publish(
+        env.storage()
+            .instance()
+            .set(&StorageKey::MaxPageSize, &max_page_size);
+        env.storage()
+            .instance()
+            .extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("pagesize"), symbol_short!("updated")),
-            MaxPageSizeUpdated { old, new: max_page_size, admin },
-        );
+            MaxPageSizeUpdated {
+                old,
+                new: max_page_size,
+                admin,
+            },
+        ));
     }
 
     /// Update the replay window (admin only).
@@ -393,17 +462,23 @@ impl AnchorKitContract {
         if seconds > MAX_REPLAY_WINDOW_SECONDS {
             panic_with_error!(&env, ErrorCode::ValidationError);
         }
-        let old = env.storage().instance()
+        let old = env
+            .storage()
+            .instance()
             .get::<_, u64>(&key_replay_window(&env))
             .unwrap_or(300u64);
         let admin = Self::get_admin(env.clone());
         let inst = env.storage().instance();
         inst.set(&key_replay_window(&env), &seconds);
         inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("replay"), symbol_short!("updated")),
-            ReplayWindowUpdated { old, new: seconds, admin },
-        );
+            ReplayWindowUpdated {
+                old,
+                new: seconds,
+                admin,
+            },
+        ));
     }
 
     /// Update the SEP-10 clock skew tolerance (admin only).
@@ -414,17 +489,23 @@ impl AnchorKitContract {
         if seconds > MAX_CLOCK_SKEW_SECONDS {
             panic_with_error!(&env, ErrorCode::ValidationError);
         }
-        let old = env.storage().instance()
+        let old = env
+            .storage()
+            .instance()
             .get::<_, u64>(&key_clock_skew(&env))
             .unwrap_or(60u64);
         let admin = Self::get_admin(env.clone());
         let inst = env.storage().instance();
         inst.set(&key_clock_skew(&env), &seconds);
         inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("clockskew"), symbol_short!("updated")),
-            ClockSkewUpdated { old, new: seconds, admin },
-        );
+            ClockSkewUpdated {
+                old,
+                new: seconds,
+                admin,
+            },
+        ));
     }
 
     /// Set the session lifetime in seconds (admin only).
@@ -439,10 +520,18 @@ impl AnchorKitContract {
         let inst = env.storage().instance();
         inst.set(&StorageKey::SessionTtlSeconds, &seconds);
         inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("sesttl"), symbol_short!("updated")),
             seconds,
-        );
+        ));
+    }
+
+    /// Read the admin-configured session lifetime in seconds (defaults to 1 day).
+    pub fn get_session_timeout_seconds(env: Env) -> u64 {
+        env.storage()
+            .instance()
+            .get(&StorageKey::SessionTtlSeconds)
+            .unwrap_or(SESSION_TTL)
     }
 
     // -----------------------------------------------------------------------
@@ -462,45 +551,53 @@ impl AnchorKitContract {
         Self::validate_schema_registration(&env, &name, &version, &uri);
 
         let key = StorageKey::AttestationSchema(schema_id.clone());
-        env.storage().persistent().set(
-            &key,
-            &AttestationSchema { name, version, uri },
-        );
-        env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .set(&key, &AttestationSchema { name, version, uri });
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         let admin = Self::get_admin(env.clone());
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("schema"), symbol_short!("set")),
             SchemaRegistered {
                 schema_id,
                 admin,
                 timestamp: env.ledger().timestamp(),
             },
-        );
+        ));
     }
 
     /// Remove a schema from the registry. Existing attestations keep their
     /// `schema_id`; only *new* submissions are prevented from using the ID.
     pub fn remove_attestation_schema(env: Env, schema_id: Symbol) {
         Self::require_admin(&env);
-        env.storage().persistent().remove(&StorageKey::AttestationSchema(schema_id.clone()));
+        env.storage()
+            .persistent()
+            .remove(&StorageKey::AttestationSchema(schema_id.clone()));
 
         let admin = Self::get_admin(env.clone());
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("schema"), symbol_short!("rm")),
             SchemaRemoved {
                 schema_id,
                 admin,
                 timestamp: env.ledger().timestamp(),
             },
-        );
+        ));
     }
 
     /// Look up schema metadata. Returns `None` for an unregistered ID.
     pub fn get_attestation_schema(env: Env, schema_id: Symbol) -> Option<AttestationSchema> {
         let key = StorageKey::AttestationSchema(schema_id);
-        let record = env.storage().persistent().get::<_, AttestationSchema>(&key)?;
-        env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+        let record = env
+            .storage()
+            .persistent()
+            .get::<_, AttestationSchema>(&key)?;
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
         Some(record)
     }
 
@@ -512,10 +609,10 @@ impl AnchorKitContract {
         inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
         let admin = Self::get_admin(env.clone());
         let timestamp = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("contract"), symbol_short!("paused")),
             ContractPaused { admin, timestamp },
-        );
+        ));
     }
 
     /// Unpause the contract (admin only).
@@ -526,16 +623,20 @@ impl AnchorKitContract {
         inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
         let admin = Self::get_admin(env.clone());
         let timestamp = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("contract"), symbol_short!("unpaused")),
             ContractUnpaused { admin, timestamp },
-        );
+        ));
     }
 
     /// Returns `true` if the contract has been initialized, `false` otherwise.
     /// Safe to call at any time — never panics.
+    ///
+    /// The admin key is written by `__constructor` at deploy time, so it no
+    /// longer distinguishes "deployed" from "initialized". `AuditLogMaxSize`
+    /// is only written by `initialize`, making it the reliable sentinel.
     pub fn is_initialized(env: Env) -> bool {
-        env.storage().instance().has(&key_admin(&env))
+        env.storage().instance().has(&StorageKey::AuditLogMaxSize)
     }
 
     /// Returns `true` if the contract is paused, `false` otherwise.
@@ -551,15 +652,9 @@ impl AnchorKitContract {
         let inst = env.storage().instance();
         ContractConfig {
             max_page_size: Self::get_max_page_size(env.clone()),
-            replay_window_seconds: inst
-                .get::<_, u64>(&key_replay_window(&env))
-                .unwrap_or(300),
-            clock_skew_seconds: inst
-                .get::<_, u64>(&key_clock_skew(&env))
-                .unwrap_or(60),
-            health_failure_threshold: inst
-                .get::<_, u32>(&key_health_threshold(&env))
-                .unwrap_or(0),
+            replay_window_seconds: inst.get::<_, u64>(&key_replay_window(&env)).unwrap_or(300),
+            clock_skew_seconds: inst.get::<_, u64>(&key_clock_skew(&env)).unwrap_or(60),
+            health_failure_threshold: inst.get::<_, u32>(&key_health_threshold(&env)).unwrap_or(0),
             rate_limit_config: crate::rate_limiter::RateLimiter::get_config(env.clone()),
             audit_log_max_size: inst
                 .get::<_, u64>(&StorageKey::AuditLogMaxSize)
@@ -573,9 +668,14 @@ impl AnchorKitContract {
     pub fn health(env: Env) -> ContractHealth {
         let inst = env.storage().instance();
         ContractHealth {
-            initialized: inst.has(&key_admin(&env)),
+            initialized: Self::is_initialized(env.clone()),
             paused: Self::is_paused(env.clone()),
-            admin: inst.get::<_, Address>(&key_admin(&env)),
+            // Read as `Option` so a missing admin key can't panic this
+            // supposedly non-panicking probe.
+            admin: inst
+                .get::<_, Address>(&key_admin(&env))
+                .map(Some)
+                .unwrap_or(None),
             attestor_count: inst.get::<_, u64>(&key_attestor_count(&env)).unwrap_or(0),
             attestation_counter: Self::get_attestation_count(env.clone()),
             session_counter: inst.get::<_, u64>(&key_session_counter(&env)).unwrap_or(0),
@@ -641,10 +741,13 @@ impl AnchorKitContract {
             .extend_ttl(&storage_key, PERSISTENT_TTL, PERSISTENT_TTL);
         // #1361: emit governance event.
         let now = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("s10add")),
-            Sep10KeyAdded { issuer, timestamp: now },
-        );
+            Sep10KeyAdded {
+                issuer,
+                timestamp: now,
+            },
+        ));
     }
 
     /// Deprecated alias kept for backward compatibility. Use `upsert_sep10_verifying_key` instead.
@@ -673,10 +776,13 @@ impl AnchorKitContract {
             .extend_ttl(&storage_key, PERSISTENT_TTL, PERSISTENT_TTL);
         // #1361: emit governance event.
         let now = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("s10add")),
-            Sep10KeyAdded { issuer, timestamp: now },
-        );
+            Sep10KeyAdded {
+                issuer,
+                timestamp: now,
+            },
+        ));
     }
 
     pub fn remove_sep10_verifying_key(
@@ -790,12 +896,7 @@ impl AnchorKitContract {
     /// The attestor authenticates itself, supplies a new 32-byte Ed25519 key and
     /// an overlap period in seconds. The current key remains valid until the
     /// overlap ends, allowing in-flight signers to switch keys without downtime.
-    pub fn rotate_attestation_key(
-        env: Env,
-        attestor: Address,
-        new_key: Bytes,
-        overlap_secs: u64,
-    ) {
+    pub fn rotate_attestation_key(env: Env, attestor: Address, new_key: Bytes, overlap_secs: u64) {
         Self::require_not_paused(&env);
         attestor.require_auth();
         Self::check_attestor(&env, &attestor);
@@ -838,7 +939,7 @@ impl AnchorKitContract {
         env.storage()
             .persistent()
             .extend_ttl(&rotation_key, PERSISTENT_TTL, PERSISTENT_TTL);
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("attestor"), symbol_short!("keyrot")),
             AttestationKeyRotated {
                 attestor,
@@ -848,38 +949,7 @@ impl AnchorKitContract {
                 valid_until,
                 timestamp,
             },
-        );
-    }
-
-    /// One-time migration helper (admin-only): copy the issuer's existing SEP-10
-    /// verifying keys into its attestation key set. Keys already present are skipped.
-    /// The SEP-10 keys are left in place.
-    pub fn migrate_sep10_keys_to_attestation_keys(env: Env, issuer: Address) {
-        Self::require_admin(&env);
-        let sep10_keys: Vec<Bytes> = env
-            .storage()
-            .persistent()
-            .get(&StorageKey::Sep10Key(issuer.clone()))
-            .unwrap_or_else(|| Vec::new(&env));
-        let storage_key = StorageKey::AttestationKey(issuer);
-        let mut keys: Vec<Bytes> = env
-            .storage()
-            .persistent()
-            .get(&storage_key)
-            .unwrap_or_else(|| Vec::new(&env));
-        for k in sep10_keys.iter() {
-            if keys.contains(&k) {
-                continue;
-            }
-            if keys.len() >= sep10_jwt::MAX_VERIFYING_KEYS {
-                panic_with_error!(&env, ErrorCode::ValidationError);
-            }
-            keys.push_back(k);
-        }
-        env.storage().persistent().set(&storage_key, &keys);
-        env.storage()
-            .persistent()
-            .extend_ttl(&storage_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        ));
     }
 
     pub fn verify_sep10_token(env: Env, token: String, issuer: Address) {
@@ -891,7 +961,9 @@ impl AnchorKitContract {
         if keys.is_empty() {
             panic_with_error!(&env, ErrorCode::MissingSigningKey);
         }
-        let clock_skew: u64 = env.storage().instance()
+        let clock_skew: u64 = env
+            .storage()
+            .instance()
             .get(&key_clock_skew(&env))
             .unwrap_or(60u64);
         if sep10_jwt::verify_sep10_jwt(&env, &token, &keys, None, clock_skew, None).is_err() {
@@ -957,10 +1029,14 @@ impl AnchorKitContract {
         if keys.is_empty() {
             panic_with_error!(&env, ErrorCode::MissingSigningKey);
         }
-        let clock_skew: u64 = env.storage().instance()
+        let clock_skew: u64 = env
+            .storage()
+            .instance()
             .get(&key_clock_skew(&env))
             .unwrap_or(60u64);
-        if sep10_jwt::verify_sep10_jwt(&env, &token, &keys, None, clock_skew, Some(service)).is_err() {
+        if sep10_jwt::verify_sep10_jwt(&env, &token, &keys, None, clock_skew, Some(service))
+            .is_err()
+        {
             panic_with_error!(&env, ErrorCode::InvalidSep10Token);
         }
     }
@@ -979,18 +1055,24 @@ impl AnchorKitContract {
         if keys.is_empty() {
             panic_with_error!(env, ErrorCode::MissingSigningKey);
         }
-        let clock_skew: u64 = env.storage().instance()
+        let clock_skew: u64 = env
+            .storage()
+            .instance()
             .get(&key_clock_skew(env))
             .unwrap_or(60u64);
         let expected = attestor.to_string();
-        if sep10_jwt::verify_sep10_jwt(env, token, &keys, Some(&expected), clock_skew, None).is_err() {
+        if sep10_jwt::verify_sep10_jwt(env, token, &keys, Some(&expected), clock_skew, None)
+            .is_err()
+        {
             panic_with_error!(env, ErrorCode::InvalidSep10Token);
         }
     }
 
     fn add_to_cached_anchors(env: &Env, anchor: &Address) {
         let list_key = soroban_sdk::vec![env, symbol_short!("CANCHORS")];
-        let mut list: Vec<Address> = env.storage().persistent()
+        let mut list: Vec<Address> = env
+            .storage()
+            .persistent()
             .get::<_, Vec<Address>>(&list_key)
             .unwrap_or_else(|| Vec::new(env));
         if !list.contains(anchor) {
@@ -999,7 +1081,9 @@ impl AnchorKitContract {
             }
             list.push_back(anchor.clone());
             env.storage().persistent().set(&list_key, &list);
-            env.storage().persistent().extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
+            env.storage()
+                .persistent()
+                .extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
         }
     }
 
@@ -1031,8 +1115,9 @@ impl AnchorKitContract {
         }
         Self::require_attestor_active(env, &attestor);
         // Clear any prior revocation marker so re-registered attestors are not
-        // permanently flagged as revoked on new attestations.
-        env.storage().persistent().remove(&StorageKey::AttestorRevoked(attestor.clone()));
+        // permanently flagged as revoked on new attestations, while keeping
+        // historical attestations flagged via `AttestorRevokedBefore`.
+        Self::clear_attestor_revocation(env, &attestor);
 
         let inst = env.storage().instance();
         let cnt_key = key_attestor_count(env);
@@ -1044,21 +1129,27 @@ impl AnchorKitContract {
         inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
 
         env.storage().persistent().set(&key, &true);
-        env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         let list_key = key_attestor_list(env);
-        let mut attestors: Vec<Address> = env.storage().persistent()
+        let mut attestors: Vec<Address> = env
+            .storage()
+            .persistent()
             .get::<_, Vec<Address>>(&list_key)
             .unwrap_or_else(|| Vec::new(env));
         attestors.push_back(attestor.clone());
         env.storage().persistent().set(&list_key, &attestors);
-        env.storage().persistent().extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         // #1353: canonical topics — matches the plain register_attestor shape.
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("attestor"), symbol_short!("reg")),
             AttestorRegistered(attestor),
-        );
+        ));
     }
 
     /// Core revocation logic shared by `revoke_attestor` and
@@ -1081,7 +1172,9 @@ impl AnchorKitContract {
         inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
 
         let list_key = key_attestor_list(env);
-        let attestors: Vec<Address> = env.storage().persistent()
+        let attestors: Vec<Address> = env
+            .storage()
+            .persistent()
             .get::<_, Vec<Address>>(&list_key)
             .unwrap_or_else(|| Vec::new(env));
         let mut new_list = Vec::new(env);
@@ -1091,21 +1184,30 @@ impl AnchorKitContract {
             }
         }
         env.storage().persistent().set(&list_key, &new_list);
-        env.storage().persistent().extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         // Mark the attestor as revoked so historical attestations surface issuer_revoked=true.
         let revoked_key = StorageKey::AttestorRevoked(attestor.clone());
         env.storage().persistent().set(&revoked_key, &true);
-        env.storage().persistent().extend_ttl(&revoked_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&revoked_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         // #1353: canonical topics — matches the plain revoke_attestor shape.
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("attestor"), symbol_short!("revoked")),
             AttestorRevoked(attestor),
-        );
+        ));
     }
 
-    pub fn register_attestor(env: Env, attestor: Address, sep10_token: String, sep10_issuer: Address) {
+    pub fn register_attestor(
+        env: Env,
+        attestor: Address,
+        sep10_token: String,
+        sep10_issuer: Address,
+    ) {
         Self::require_not_paused(&env);
         Self::require_admin(&env);
         Self::verify_sep10_token_matches_attestor(&env, &sep10_token, &sep10_issuer, &attestor);
@@ -1136,17 +1238,23 @@ impl AnchorKitContract {
         if attestation.issuer != *attestor {
             panic_with_error!(env, ErrorCode::UnauthorizedAttestor);
         }
-        Self::require_attestor_active(&env, &attestor);
+        Self::require_attestor_active(env, attestor);
         let revoked_key = StorageKey::AttestationRevoked(attestation_id);
         if !env.storage().persistent().has(&revoked_key) {
             env.storage().persistent().set(&revoked_key, &true);
-            env.storage().persistent().extend_ttl(&revoked_key, PERSISTENT_TTL, PERSISTENT_TTL);
-            Self::decrement_subject_active_count(&env, &attestation.subject);
+            env.storage()
+                .persistent()
+                .extend_ttl(&revoked_key, PERSISTENT_TTL, PERSISTENT_TTL);
+            Self::decrement_subject_active_count(env, &attestation.subject);
         }
-        env.events().publish(
-            (symbol_short!("attest"), symbol_short!("revoked"), attestation_id),
+        env.events().publish_event(&crate::events::AnchorEvent::new(
+            (
+                symbol_short!("attest"),
+                symbol_short!("revoked"),
+                attestation_id,
+            ),
             attestor.clone(),
-        );
+        ));
     }
 
     /// Revoke several attestations issued by `attestor` in one call (#1512).
@@ -1177,12 +1285,7 @@ impl AnchorKitContract {
     /// Direct (session-less) calls record an audit entry with
     /// `session_id = 0` and `operation_index = 0`; this is the convention for
     /// mutations that are not part of a session.
-    pub fn extend_attestation_expiry(
-        env: Env,
-        attestor: Address,
-        id: u64,
-        new_expires_at: u64,
-    ) {
+    pub fn extend_attestation_expiry(env: Env, attestor: Address, id: u64, new_expires_at: u64) {
         Self::require_not_paused(&env);
         attestor.require_auth();
 
@@ -1231,11 +1334,7 @@ impl AnchorKitContract {
                 status: status.clone(),
                 result_summary: String::from_str(
                     &env,
-                    &alloc::format!(
-                        "attestation_id={} new_expires_at={}",
-                        id,
-                        new_expires_at
-                    ),
+                    &alloc::format!("attestation_id={} new_expires_at={}", id, new_expires_at),
                 ),
                 error_code: None,
                 attempt_number: 0,
@@ -1247,7 +1346,7 @@ impl AnchorKitContract {
             .persistent()
             .extend_ttl(&audit_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("attest"), symbol_short!("exp_ext"), id),
             AttestationExpiryExtended {
                 attestation_id: id,
@@ -1256,8 +1355,8 @@ impl AnchorKitContract {
                 new_expires_at,
                 timestamp: now,
             },
-        );
-        env.events().publish(
+        ));
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("audit"), symbol_short!("logged"), log_id),
             AuditLogEvent {
                 log_id,
@@ -1266,7 +1365,7 @@ impl AnchorKitContract {
                 operation_type,
                 status,
             },
-        );
+        ));
     }
 
     pub fn is_attestor(env: Env, attestor: Address) -> bool {
@@ -1287,14 +1386,14 @@ impl AnchorKitContract {
             .persistent()
             .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
         let admin = Self::get_admin(env.clone());
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("attestor"), symbol_short!("suspended")),
             AttestorSuspended {
                 attestor,
                 admin,
                 timestamp: env.ledger().timestamp(),
             },
-        );
+        ));
     }
 
     /// Lift an admin suspension (#1570).
@@ -1308,14 +1407,14 @@ impl AnchorKitContract {
             .persistent()
             .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
         let admin = Self::get_admin(env.clone());
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("attestor"), symbol_short!("unsuspend")),
             AttestorUnsuspended {
                 attestor,
                 admin,
                 timestamp: env.ledger().timestamp(),
             },
-        );
+        ));
     }
 
     pub fn is_suspended_attestor(env: Env, attestor: Address) -> bool {
@@ -1331,7 +1430,8 @@ impl AnchorKitContract {
         Self::require_not_paused(&env);
         Self::require_admin(&env);
         let att_key = StorageKey::Attest(attestation_id);
-        let attestation: Attestation = env.storage()
+        let attestation: Attestation = env
+            .storage()
             .persistent()
             .get(&att_key)
             .unwrap_or_else(|| panic_with_error!(&env, ErrorCode::AttestationNotFound));
@@ -1340,18 +1440,20 @@ impl AnchorKitContract {
         let revoked_key = StorageKey::AttestationRevoked(attestation_id);
         if !env.storage().persistent().has(&revoked_key) {
             env.storage().persistent().set(&revoked_key, &true);
-            env.storage().persistent().extend_ttl(&revoked_key, PERSISTENT_TTL, PERSISTENT_TTL);
+            env.storage()
+                .persistent()
+                .extend_ttl(&revoked_key, PERSISTENT_TTL, PERSISTENT_TTL);
             Self::decrement_subject_active_count(&env, &attestation.subject);
         }
         let timestamp = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("attest"), symbol_short!("revoked")),
             AttestationRevoked {
                 attestation_id,
                 issuer: attestation.issuer,
                 timestamp,
             },
-        );
+        ));
     }
 
     /// Retrieve all registered attestors with pagination support.
@@ -1360,7 +1462,9 @@ impl AnchorKitContract {
         let actual_limit = core::cmp::min(limit, max_page_size);
 
         let list_key = key_attestor_list(&env);
-        let attestors: Vec<Address> = env.storage().persistent()
+        let attestors: Vec<Address> = env
+            .storage()
+            .persistent()
             .get::<_, Vec<Address>>(&list_key)
             .unwrap_or_else(|| Vec::new(&env));
 
@@ -1368,7 +1472,10 @@ impl AnchorKitContract {
         let mut result = Vec::new(&env);
 
         if start < attestors.len() as usize {
-            let end = core::cmp::min(start.saturating_add(actual_limit as usize), attestors.len() as usize);
+            let end = core::cmp::min(
+                start.saturating_add(actual_limit as usize),
+                attestors.len() as usize,
+            );
             for i in start..end {
                 result.push_back(attestors.get(i as u32).unwrap());
             }
@@ -1401,11 +1508,13 @@ impl AnchorKitContract {
 
         let key = StorageKey::Endpoint(attestor.clone());
         env.storage().persistent().set(&key, &endpoint);
-        env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
-        env.events().publish(
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("endpoint"), symbol_short!("updated")),
             EndpointUpdated { attestor, endpoint },
-        );
+        ));
     }
 
     pub fn get_endpoint(env: Env, attestor: Address) -> String {
@@ -1461,8 +1570,10 @@ impl AnchorKitContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
-        env.events()
-            .publish((symbol_short!("services"), symbol_short!("config")), record);
+        env.events().publish_event(&crate::events::AnchorEvent::new(
+            (symbol_short!("services"), symbol_short!("config")),
+            record,
+        ));
     }
 
     pub fn get_supported_services(env: Env, anchor: Address) -> AnchorServices {
@@ -1526,7 +1637,15 @@ impl AnchorKitContract {
             panic_with_error!(&env, e);
         }
         Self::check_timestamp(&env, timestamp);
-        Self::verify_attestation_signature(&env, &issuer, &subject, timestamp, &payload_hash, &signature);
+        Self::validate_payload_hash(&env, &payload_hash);
+        Self::verify_attestation_signature(
+            &env,
+            &issuer,
+            &subject,
+            timestamp,
+            &payload_hash,
+            &signature,
+        );
 
         let used_key = StorageKey::Used(payload_hash.clone());
         if env.storage().persistent().has(&used_key) {
@@ -1547,12 +1666,23 @@ impl AnchorKitContract {
         );
 
         env.storage().persistent().set(&used_key, &true);
-        env.storage().persistent().extend_ttl(&used_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&used_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
-        env.events().publish(
-            (symbol_short!("attest"), symbol_short!("recorded"), id, subject.clone()),
-            AttestEvent { subject, payload_hash, timestamp },
-        );
+        env.events().publish_event(&crate::events::AnchorEvent::new(
+            (
+                symbol_short!("attest"),
+                symbol_short!("recorded"),
+                id,
+                subject.clone(),
+            ),
+            AttestEvent {
+                subject,
+                payload_hash,
+                timestamp,
+            },
+        ));
 
         id
     }
@@ -1617,12 +1747,23 @@ impl AnchorKitContract {
             );
 
             env.storage().persistent().set(&used_key, &true);
-            env.storage().persistent().extend_ttl(&used_key, PERSISTENT_TTL, PERSISTENT_TTL);
+            env.storage()
+                .persistent()
+                .extend_ttl(&used_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
-            env.events().publish(
-                (symbol_short!("attest"), symbol_short!("recorded"), id, input.subject.clone()),
-                AttestEvent { payload_hash: input.payload_hash, timestamp: input.timestamp, subject: input.subject },
-            );
+            env.events().publish_event(&crate::events::AnchorEvent::new(
+                (
+                    symbol_short!("attest"),
+                    symbol_short!("recorded"),
+                    id,
+                    input.subject.clone(),
+                ),
+                AttestEvent {
+                    payload_hash: input.payload_hash,
+                    timestamp: input.timestamp,
+                    subject: input.subject,
+                },
+            ));
 
             ids.push_back(id);
         }
@@ -1672,7 +1813,14 @@ impl AnchorKitContract {
             panic_with_error!(&env, e);
         }
         Self::check_timestamp(&env, timestamp);
-        Self::verify_attestation_signature(&env, &issuer, &subject, timestamp, &payload_hash, &signature);
+        Self::verify_attestation_signature(
+            &env,
+            &issuer,
+            &subject,
+            timestamp,
+            &payload_hash,
+            &signature,
+        );
 
         let used_key = StorageKey::Used(payload_hash.clone());
         if env.storage().persistent().has(&used_key) {
@@ -1693,15 +1841,33 @@ impl AnchorKitContract {
         );
 
         env.storage().persistent().set(&used_key, &true);
-        env.storage().persistent().extend_ttl(&used_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&used_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         let now = env.ledger().timestamp();
-        Self::store_span(&env, &request_id, String::from_str(&env, "submit_attestation"), issuer.clone(), now, String::from_str(&env, "success"));
-
-        env.events().publish(
-            (symbol_short!("attest"), symbol_short!("recorded"), id, subject.clone()),
-            AttestEvent { subject, payload_hash, timestamp },
+        Self::store_span(
+            &env,
+            &request_id,
+            String::from_str(&env, "submit_attestation"),
+            issuer.clone(),
+            now,
+            String::from_str(&env, "success"),
         );
+
+        env.events().publish_event(&crate::events::AnchorEvent::new(
+            (
+                symbol_short!("attest"),
+                symbol_short!("recorded"),
+                id,
+                subject.clone(),
+            ),
+            AttestEvent {
+                subject,
+                payload_hash,
+                timestamp,
+            },
+        ));
 
         id
     }
@@ -1758,18 +1924,29 @@ impl AnchorKitContract {
         };
         let q_key = StorageKey::Quote(anchor.clone(), next);
         env.storage().persistent().set(&q_key, &quote);
-        env.storage().persistent().extend_ttl(&q_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&q_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         Self::index_new_quote(&env, &anchor, &quote);
 
         let lq_key = StorageKey::LatestQuote(anchor.clone());
         env.storage().persistent().set(&lq_key, &next);
-        env.storage().persistent().extend_ttl(&lq_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&lq_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         let now = env.ledger().timestamp();
-        Self::store_span(&env, &request_id, String::from_str(&env, "submit_quote"), anchor.clone(), now, String::from_str(&env, "success"));
+        Self::store_span(
+            &env,
+            &request_id,
+            String::from_str(&env, "submit_quote"),
+            anchor.clone(),
+            now,
+            String::from_str(&env, "success"),
+        );
 
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("quote"), symbol_short!("submit"), next),
             QuoteSubmitEvent {
                 quote_id: next,
@@ -1779,7 +1956,7 @@ impl AnchorKitContract {
                 rate: amount,
                 valid_until: expires_at,
             },
-        );
+        ));
 
         next
     }
@@ -1800,38 +1977,58 @@ impl AnchorKitContract {
 
     pub fn get_attestation(env: Env, id: u64) -> Option<Attestation> {
         let key = StorageKey::Attest(id);
-        let mut attestation = env.storage()
-            .persistent()
-            .get::<_, Attestation>(&key)?;
+        let mut attestation = env.storage().persistent().get::<_, Attestation>(&key)?;
         // Check revocation before extending TTL — do not pay rent for revoked entries.
-        if env.storage().persistent().has(&StorageKey::AttestorRevoked(attestation.issuer.clone())) {
+        // Use the issuer-revocation check (covers the `AttestorRevokedBefore`
+        // history marker) instead of only the live revocation flag, so that
+        // attestations issued before a revocation remain flagged even after
+        // the attestor is re-registered.
+        if Self::is_attestation_issuer_revoked(&env, &attestation) {
             attestation.issuer_revoked = true;
             return Some(attestation);
         }
         // Only extend TTL for valid (non-revoked) attestations.
-        env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
         Some(attestation)
     }
 
     pub fn get_attestation_or_panic(env: Env, id: u64) -> Attestation {
         let key = StorageKey::Attest(id);
-        let mut attestation = env.storage()
+        let mut attestation = env
+            .storage()
             .persistent()
             .get::<_, Attestation>(&key)
             .unwrap_or_else(|| panic_with_error!(&env, ErrorCode::AttestationNotFound));
         // Check revocation before extending TTL — do not pay rent for revoked entries.
-        if env.storage().persistent().has(&StorageKey::AttestorRevoked(attestation.issuer.clone())) {
+        // Use the issuer-revocation check (covers the `AttestorRevokedBefore`
+        // history marker) instead of only the live revocation flag, so that
+        // attestations issued before a revocation are rejected even after the
+        // attestor is re-registered.
+        if Self::is_attestation_issuer_revoked(&env, &attestation) {
             attestation.issuer_revoked = true;
             panic_with_error!(&env, ErrorCode::UnauthorizedAttestor);
         }
         // Only extend TTL for valid (non-revoked) attestations.
-        env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
         attestation
     }
 
-    pub fn list_attestations(env: Env, subject: Address, offset: u64, limit: u32) -> Vec<Attestation> {
+    pub fn list_attestations(
+        env: Env,
+        subject: Address,
+        offset: u64,
+        limit: u32,
+    ) -> Vec<Attestation> {
         let max_page_size = Self::get_max_page_size(env.clone());
-        let actual_limit = if limit > max_page_size { max_page_size } else { limit };
+        let actual_limit = if limit > max_page_size {
+            max_page_size
+        } else {
+            limit
+        };
         let mut results = Vec::new(&env);
 
         let count_key = StorageKey::SubjectCount(subject.clone());
@@ -1851,11 +2048,17 @@ impl AnchorKitContract {
             let index_key = StorageKey::SubjectAttestation(subject.clone(), i);
             if let Some(attestation_id) = env.storage().persistent().get::<_, u64>(&index_key) {
                 let main_key = StorageKey::Attest(attestation_id);
-                if let Some(mut attestation) = env.storage().persistent().get::<_, Attestation>(&main_key) {
+                if let Some(mut attestation) =
+                    env.storage().persistent().get::<_, Attestation>(&main_key)
+                {
                     if Self::is_attestation_issuer_revoked(&env, &attestation) {
                         attestation.issuer_revoked = true;
                     }
-                    if env.storage().persistent().has(&StorageKey::AttestationRevoked(attestation_id)) {
+                    if env
+                        .storage()
+                        .persistent()
+                        .has(&StorageKey::AttestationRevoked(attestation_id))
+                    {
                         continue;
                     }
                     if let Some(expires_at) = attestation.expires_at {
@@ -1883,24 +2086,33 @@ impl AnchorKitContract {
     ) -> AttestationPage {
         let max_page_size = Self::get_max_page_size(env.clone());
         let actual_limit = core::cmp::min(limit, max_page_size);
-        let total_count: u64 = env.storage().persistent()
+        let total_count: u64 = env
+            .storage()
+            .persistent()
             .get::<_, u64>(&StorageKey::SubjectCount(subject.clone()))
             .unwrap_or(0);
         let mut results = Vec::new(&env);
         let mut cursor = offset;
 
         if actual_limit > 0 {
-            while cursor < total_count && (results.len() as u32) < actual_limit {
+            while cursor < total_count && results.len() < actual_limit {
                 let index_key = StorageKey::SubjectAttestation(subject.clone(), cursor);
                 cursor += 1;
                 let Some(id) = env.storage().persistent().get::<_, u64>(&index_key) else {
                     continue;
                 };
-                let Some(mut attestation) = env.storage().persistent()
-                    .get::<_, Attestation>(&StorageKey::Attest(id)) else {
+                let Some(mut attestation) = env
+                    .storage()
+                    .persistent()
+                    .get::<_, Attestation>(&StorageKey::Attest(id))
+                else {
                     continue;
                 };
-                if env.storage().persistent().has(&StorageKey::AttestationRevoked(id)) {
+                if env
+                    .storage()
+                    .persistent()
+                    .has(&StorageKey::AttestationRevoked(id))
+                {
                     continue;
                 }
                 if let Some(expires_at) = attestation.expires_at {
@@ -1934,7 +2146,12 @@ impl AnchorKitContract {
     /// the same host-side encoding as on-chain attestation submission, avoiding
     /// divergence that can occur when the module function is called outside the
     /// host context.
-    pub fn compute_payload_hash_public(env: Env, subject: Address, timestamp: u64, data: Bytes) -> BytesN<32> {
+    pub fn compute_payload_hash_public(
+        env: Env,
+        subject: Address,
+        timestamp: u64,
+        data: Bytes,
+    ) -> BytesN<32> {
         compute_payload_hash(&env, &subject, timestamp, &data)
     }
 
@@ -1945,9 +2162,10 @@ impl AnchorKitContract {
             .get::<_, Attestation>(&StorageKey::Attest(attestation_id))
             .unwrap_or_else(|| panic_with_error!(&env, ErrorCode::AttestationNotFound));
 
-        let stored: BytesN<32> = attestation.payload_hash.try_into().unwrap_or_else(|_| {
-            panic_with_error!(&env, ErrorCode::StorageCorrupted)
-        });
+        let stored: BytesN<32> = attestation
+            .payload_hash
+            .try_into()
+            .unwrap_or_else(|_| panic_with_error!(&env, ErrorCode::StorageCorrupted));
         verify_payload_hash(&stored, &expected_hash)
     }
 
@@ -1975,12 +2193,22 @@ impl AnchorKitContract {
         };
         let sess_key = StorageKey::Session(session_id);
         env.storage().persistent().set(&sess_key, &session);
-        env.storage().persistent().extend_ttl(&sess_key, SESSION_LEDGER_TTL, SESSION_LEDGER_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&sess_key, SESSION_LEDGER_TTL, SESSION_LEDGER_TTL);
 
-        env.events().publish(
-            (symbol_short!("session"), symbol_short!("created"), session_id),
-            SessionCreatedEvent { session_id, initiator, timestamp: now },
-        );
+        env.events().publish_event(&crate::events::AnchorEvent::new(
+            (
+                symbol_short!("session"),
+                symbol_short!("created"),
+                session_id,
+            ),
+            SessionCreatedEvent {
+                session_id,
+                initiator,
+                timestamp: now,
+            },
+        ));
 
         session_id
     }
@@ -2018,12 +2246,22 @@ impl AnchorKitContract {
 
         session.expires_at = now;
         env.storage().persistent().set(&sess_key, &session);
-        env.storage().persistent().extend_ttl(&sess_key, SESSION_LEDGER_TTL, SESSION_LEDGER_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&sess_key, SESSION_LEDGER_TTL, SESSION_LEDGER_TTL);
 
-        env.events().publish(
-            (symbol_short!("session"), symbol_short!("closed"), session_id),
-            SessionClosed { session_id, closed_by: caller, closed_at: now },
-        );
+        env.events().publish_event(&crate::events::AnchorEvent::new(
+            (
+                symbol_short!("session"),
+                symbol_short!("closed"),
+                session_id,
+            ),
+            SessionClosed {
+                session_id,
+                closed_by: caller,
+                closed_at: now,
+            },
+        ));
     }
 
     // get_session, get_audit_log, get_session_operation_count defined later in the session-aware section.
@@ -2059,7 +2297,14 @@ impl AnchorKitContract {
         }
 
         // Validate quote parameters
-        Self::validate_quote_params(&env, rate, fee_percentage, minimum_amount, maximum_amount, valid_until);
+        Self::validate_quote_params(
+            &env,
+            rate,
+            fee_percentage,
+            minimum_amount,
+            maximum_amount,
+            valid_until,
+        );
 
         let inst = env.storage().instance();
         let qcnt_key = key_quote_counter(&env);
@@ -2080,18 +2325,29 @@ impl AnchorKitContract {
         };
         let q_key = StorageKey::Quote(anchor.clone(), next);
         env.storage().persistent().set(&q_key, &quote);
-        env.storage().persistent().extend_ttl(&q_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&q_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         Self::index_new_quote(&env, &anchor, &quote);
 
         let lq_key = StorageKey::LatestQuote(anchor.clone());
         env.storage().persistent().set(&lq_key, &next);
-        env.storage().persistent().extend_ttl(&lq_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&lq_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("quote"), symbol_short!("submit"), next),
-            QuoteSubmitEvent { quote_id: next, anchor, base_asset, quote_asset, rate, valid_until },
-        );
+            QuoteSubmitEvent {
+                quote_id: next,
+                anchor,
+                base_asset,
+                quote_asset,
+                rate,
+                valid_until,
+            },
+        ));
 
         next
     }
@@ -2099,11 +2355,18 @@ impl AnchorKitContract {
     pub fn receive_quote(env: Env, receiver: Address, anchor: Address, quote_id: u64) -> Quote {
         receiver.require_auth();
         let q_key = StorageKey::Quote(anchor.clone(), quote_id);
-        let quote: Quote = env.storage().persistent().get(&q_key)
+        let quote: Quote = env
+            .storage()
+            .persistent()
+            .get(&q_key)
             .unwrap_or_else(|| panic_with_error!(&env, ErrorCode::QuoteNotFound));
 
         // Reject cancelled quotes (#1508).
-        if env.storage().persistent().has(&StorageKey::QuoteCancelled(anchor.clone(), quote_id)) {
+        if env
+            .storage()
+            .persistent()
+            .has(&StorageKey::QuoteCancelled(anchor.clone(), quote_id))
+        {
             panic_with_error!(&env, ErrorCode::QuoteCancelled);
         }
 
@@ -2112,10 +2375,14 @@ impl AnchorKitContract {
             panic_with_error!(&env, ErrorCode::StaleQuote);
         }
 
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("quote"), symbol_short!("received"), quote_id),
-            QuoteReceivedEvent { quote_id, receiver, timestamp: env.ledger().timestamp() },
-        );
+            QuoteReceivedEvent {
+                quote_id,
+                receiver,
+                timestamp: env.ledger().timestamp(),
+            },
+        ));
 
         quote
     }
@@ -2126,14 +2393,19 @@ impl AnchorKitContract {
     pub fn cancel_quote(env: Env, anchor: Address, quote_id: u64) {
         anchor.require_auth();
         let q_key = StorageKey::Quote(anchor.clone(), quote_id);
-        let quote: Quote = env.storage().persistent().get(&q_key)
+        let quote: Quote = env
+            .storage()
+            .persistent()
+            .get(&q_key)
             .unwrap_or_else(|| panic_with_error!(&env, ErrorCode::QuoteNotFound));
         let c_key = StorageKey::QuoteCancelled(anchor.clone(), quote_id);
         if env.storage().persistent().has(&c_key) {
             panic_with_error!(&env, ErrorCode::QuoteCancelled);
         }
         env.storage().persistent().set(&c_key, &true);
-        env.storage().persistent().extend_ttl(&c_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&c_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         // Drop from the per-anchor index (#1510).
         let idx_key = StorageKey::AnchorQuotes(anchor.clone());
@@ -2145,20 +2417,29 @@ impl AnchorKitContract {
                 }
             }
             env.storage().persistent().set(&idx_key, &kept);
-            env.storage().persistent().extend_ttl(&idx_key, PERSISTENT_TTL, PERSISTENT_TTL);
+            env.storage()
+                .persistent()
+                .extend_ttl(&idx_key, PERSISTENT_TTL, PERSISTENT_TTL);
         }
 
         // Routing only considers the latest quote, so cancelling it removes the
         // anchor from the pair index (#1511).
-        let latest: Option<u64> = env.storage().persistent().get(&StorageKey::LatestQuote(anchor.clone()));
+        let latest: Option<u64> = env
+            .storage()
+            .persistent()
+            .get(&StorageKey::LatestQuote(anchor.clone()));
         if latest == Some(quote_id) {
             Self::remove_from_pair_index(&env, &quote.base_asset, &quote.quote_asset, &anchor);
         }
 
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("quote"), symbol_short!("cancel"), quote_id),
-            QuoteCancelledEvent { quote_id, anchor, timestamp: env.ledger().timestamp() },
-        );
+            QuoteCancelledEvent {
+                quote_id,
+                anchor,
+                timestamp: env.ledger().timestamp(),
+            },
+        ));
     }
 
     /// Paginated list of an anchor's active (unexpired, uncancelled) quotes (#1510).
@@ -2172,15 +2453,25 @@ impl AnchorKitContract {
             return out;
         }
         let now = env.ledger().timestamp();
-        let ids: Vec<u64> = env.storage().persistent()
+        let ids: Vec<u64> = env
+            .storage()
+            .persistent()
             .get(&StorageKey::AnchorQuotes(anchor.clone()))
             .unwrap_or_else(|| Vec::new(&env));
         let mut skipped: u32 = 0;
         for id in ids.iter() {
-            if env.storage().persistent().has(&StorageKey::QuoteCancelled(anchor.clone(), id)) {
+            if env
+                .storage()
+                .persistent()
+                .has(&StorageKey::QuoteCancelled(anchor.clone(), id))
+            {
                 continue;
             }
-            let quote: Quote = match env.storage().persistent().get(&StorageKey::Quote(anchor.clone(), id)) {
+            let quote: Quote = match env
+                .storage()
+                .persistent()
+                .get(&StorageKey::Quote(anchor.clone(), id))
+            {
                 Some(q) => q,
                 None => continue,
             };
@@ -2206,40 +2497,73 @@ impl AnchorKitContract {
 
         // Per-anchor index: prune expired/cancelled entries, then append (#1510).
         let idx_key = StorageKey::AnchorQuotes(anchor.clone());
-        let ids: Vec<u64> = env.storage().persistent().get(&idx_key).unwrap_or_else(|| Vec::new(env));
+        let ids: Vec<u64> = env
+            .storage()
+            .persistent()
+            .get(&idx_key)
+            .unwrap_or_else(|| Vec::new(env));
         let mut kept: Vec<u64> = Vec::new(env);
         for id in ids.iter() {
-            if env.storage().persistent().has(&StorageKey::QuoteCancelled(anchor.clone(), id)) {
+            if env
+                .storage()
+                .persistent()
+                .has(&StorageKey::QuoteCancelled(anchor.clone(), id))
+            {
                 continue;
             }
-            match env.storage().persistent().get::<_, Quote>(&StorageKey::Quote(anchor.clone(), id)) {
+            match env
+                .storage()
+                .persistent()
+                .get::<_, Quote>(&StorageKey::Quote(anchor.clone(), id))
+            {
                 Some(q) if q.valid_until > now => kept.push_back(id),
                 _ => {}
             }
         }
         kept.push_back(quote.quote_id);
         env.storage().persistent().set(&idx_key, &kept);
-        env.storage().persistent().extend_ttl(&idx_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&idx_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         // Pair index (#1511): move the anchor from its previous latest quote's
         // pair to this quote's pair.
-        if let Some(prev_id) = env.storage().persistent().get::<_, u64>(&StorageKey::LatestQuote(anchor.clone())) {
-            if let Some(prev) = env.storage().persistent().get::<_, Quote>(&StorageKey::Quote(anchor.clone(), prev_id)) {
+        if let Some(prev_id) = env
+            .storage()
+            .persistent()
+            .get::<_, u64>(&StorageKey::LatestQuote(anchor.clone()))
+        {
+            if let Some(prev) = env
+                .storage()
+                .persistent()
+                .get::<_, Quote>(&StorageKey::Quote(anchor.clone(), prev_id))
+            {
                 if prev.base_asset != quote.base_asset || prev.quote_asset != quote.quote_asset {
                     Self::remove_from_pair_index(env, &prev.base_asset, &prev.quote_asset, anchor);
                 }
             }
         }
         let pair_key = StorageKey::PairAnchors(quote.base_asset.clone(), quote.quote_asset.clone());
-        let mut pair: Vec<Address> = env.storage().persistent().get(&pair_key).unwrap_or_else(|| Vec::new(env));
+        let mut pair: Vec<Address> = env
+            .storage()
+            .persistent()
+            .get(&pair_key)
+            .unwrap_or_else(|| Vec::new(env));
         if !pair.contains(anchor) {
             pair.push_back(anchor.clone());
             env.storage().persistent().set(&pair_key, &pair);
         }
-        env.storage().persistent().extend_ttl(&pair_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&pair_key, PERSISTENT_TTL, PERSISTENT_TTL);
     }
 
-    fn remove_from_pair_index(env: &Env, base_asset: &String, quote_asset: &String, anchor: &Address) {
+    fn remove_from_pair_index(
+        env: &Env,
+        base_asset: &String,
+        quote_asset: &String,
+        anchor: &Address,
+    ) {
         let pair_key = StorageKey::PairAnchors(base_asset.clone(), quote_asset.clone());
         let pair: Vec<Address> = match env.storage().persistent().get(&pair_key) {
             Some(p) => p,
@@ -2255,12 +2579,15 @@ impl AnchorKitContract {
             }
         }
         env.storage().persistent().set(&pair_key, &kept);
-        env.storage().persistent().extend_ttl(&pair_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&pair_key, PERSISTENT_TTL, PERSISTENT_TTL);
     }
 
     /// Anchors whose latest quote covers the given asset pair (#1511).
     pub fn get_pair_anchors(env: Env, base_asset: String, quote_asset: String) -> Vec<Address> {
-        env.storage().persistent()
+        env.storage()
+            .persistent()
             .get(&StorageKey::PairAnchors(base_asset, quote_asset))
             .unwrap_or_else(|| Vec::new(&env))
     }
@@ -2277,9 +2604,7 @@ impl AnchorKitContract {
     /// and delete the stale entries, then emit `AuditLogPruned`.
     fn maybe_prune_audit_log(env: &Env, log_id: u64) {
         let inst = env.storage().instance();
-        let max_size: u64 = inst
-            .get(&StorageKey::AuditLogMaxSize)
-            .unwrap_or(u64::MAX);
+        let max_size: u64 = inst.get(&StorageKey::AuditLogMaxSize).unwrap_or(u64::MAX);
         let offset: u64 = inst.get(&key_audit_log_offset(env)).unwrap_or(0u64);
         let live_count = log_id.saturating_sub(offset); // entries [offset, log_id)
         if live_count <= max_size {
@@ -2292,10 +2617,13 @@ impl AnchorKitContract {
         }
         let new_offset = offset + to_prune;
         inst.set(&key_audit_log_offset(env), &new_offset);
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("audit"), symbol_short!("pruned")),
-            AuditLogPruned { pruned_count: to_prune, new_offset },
-        );
+            AuditLogPruned {
+                pruned_count: to_prune,
+                new_offset,
+            },
+        ));
     }
 
     // -----------------------------------------------------------------------
@@ -2354,7 +2682,14 @@ impl AnchorKitContract {
             panic_with_error!(&env, e);
         }
         Self::check_timestamp(&env, timestamp);
-        Self::verify_attestation_signature(&env, &issuer, &subject, timestamp, &payload_hash, &signature);
+        Self::verify_attestation_signature(
+            &env,
+            &issuer,
+            &subject,
+            timestamp,
+            &payload_hash,
+            &signature,
+        );
 
         let used_key = StorageKey::Used(payload_hash.clone());
         if env.storage().persistent().has(&used_key) {
@@ -2375,13 +2710,17 @@ impl AnchorKitContract {
         );
 
         env.storage().persistent().set(&used_key, &true);
-        env.storage().persistent().extend_ttl(&used_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&used_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         // Get and increment session operation count
         let sopcnt_key = StorageKey::SessionOpCount(session_id);
         let op_index: u64 = env.storage().persistent().get(&sopcnt_key).unwrap_or(0u64);
         env.storage().persistent().set(&sopcnt_key, &(op_index + 1));
-        env.storage().persistent().extend_ttl(&sopcnt_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&sopcnt_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         let inst = env.storage().instance();
         let acnt_key = key_audit_counter(&env);
@@ -2408,13 +2747,24 @@ impl AnchorKitContract {
         };
         let audit_key = StorageKey::AuditLog(log_id);
         env.storage().persistent().set(&audit_key, &audit);
-        env.storage().persistent().extend_ttl(&audit_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&audit_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
-        env.events().publish(
-            (symbol_short!("attest"), symbol_short!("recorded"), id, subject.clone()),
-            AttestEvent { subject, payload_hash, timestamp },
-        );
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
+            (
+                symbol_short!("attest"),
+                symbol_short!("recorded"),
+                id,
+                subject.clone(),
+            ),
+            AttestEvent {
+                subject,
+                payload_hash,
+                timestamp,
+            },
+        ));
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("audit"), symbol_short!("logged"), log_id),
             AuditLogEvent {
                 log_id,
@@ -2423,12 +2773,18 @@ impl AnchorKitContract {
                 operation_type: String::from_str(&env, "attest"),
                 status: String::from_str(&env, "success"),
             },
-        );
+        ));
 
         id
     }
 
-    pub fn register_attestor_with_session(env: Env, session_id: u64, attestor: Address, sep10_token: String, sep10_issuer: Address) {
+    pub fn register_attestor_with_session(
+        env: Env,
+        session_id: u64,
+        attestor: Address,
+        sep10_token: String,
+        sep10_issuer: Address,
+    ) {
         Self::require_not_paused(&env);
         if let Err(e) = Self::check_session_expiry(&env, session_id) {
             panic_with_error!(&env, e);
@@ -2444,7 +2800,9 @@ impl AnchorKitContract {
         let sopcnt_key = StorageKey::SessionOpCount(session_id);
         let op_index: u64 = env.storage().persistent().get(&sopcnt_key).unwrap_or(0u64);
         env.storage().persistent().set(&sopcnt_key, &(op_index + 1));
-        env.storage().persistent().extend_ttl(&sopcnt_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&sopcnt_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         let inst = env.storage().instance();
         let acnt_key = key_audit_counter(&env);
@@ -2474,9 +2832,11 @@ impl AnchorKitContract {
         };
         let audit_key = StorageKey::AuditLog(log_id);
         env.storage().persistent().set(&audit_key, &audit);
-        env.storage().persistent().extend_ttl(&audit_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&audit_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("audit"), symbol_short!("logged"), log_id),
             AuditLogEvent {
                 log_id,
@@ -2485,7 +2845,7 @@ impl AnchorKitContract {
                 operation_type: String::from_str(&env, "register"),
                 status: String::from_str(&env, "success"),
             },
-        );
+        ));
     }
 
     pub fn revoke_attestor_with_session(env: Env, session_id: u64, attestor: Address) {
@@ -2495,24 +2855,17 @@ impl AnchorKitContract {
         }
         Self::require_admin(&env);
         Self::require_admin_session(&env, session_id);
-        let key = StorageKey::Attestor(attestor.clone());
-        if !env.storage().persistent().has(&key) {
-            panic_with_error!(&env, ErrorCode::AttestorNotRegistered);
-        }
-        env.storage().persistent().remove(&key);
-        let inst = env.storage().instance();
-        let cnt_key = key_attestor_count(&env);
-        let count: u64 = inst.get(&cnt_key).unwrap_or(0u64);
-        inst.set(&cnt_key, &count.saturating_sub(1));
-        inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
 
         // #1354: delegate to shared core (also fixes #1353 — unified event topics).
+        // The core removes the attestor, decrements the count and updates the list.
         Self::revoke_attestor_core(&env, attestor.clone());
 
         let sopcnt_key = StorageKey::SessionOpCount(session_id);
         let op_index: u64 = env.storage().persistent().get(&sopcnt_key).unwrap_or(0u64);
         env.storage().persistent().set(&sopcnt_key, &(op_index + 1));
-        env.storage().persistent().extend_ttl(&sopcnt_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&sopcnt_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         let inst = env.storage().instance();
         let acnt_key = key_audit_counter(&env);
@@ -2542,9 +2895,11 @@ impl AnchorKitContract {
         };
         let audit_key = StorageKey::AuditLog(log_id);
         env.storage().persistent().set(&audit_key, &audit);
-        env.storage().persistent().extend_ttl(&audit_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&audit_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("audit"), symbol_short!("logged"), log_id),
             AuditLogEvent {
                 log_id,
@@ -2553,7 +2908,7 @@ impl AnchorKitContract {
                 operation_type: String::from_str(&env, "revoke"),
                 status: String::from_str(&env, "success"),
             },
-        );
+        ));
     }
 
     pub fn get_session(env: Env, session_id: u64) -> Session {
@@ -2585,7 +2940,11 @@ impl AnchorKitContract {
         };
         let mut id = from_id;
         while id <= end {
-            if let Some(log) = env.storage().persistent().get::<_, AuditLog>(&StorageKey::AuditLog(id)) {
+            if let Some(log) = env
+                .storage()
+                .persistent()
+                .get::<_, AuditLog>(&StorageKey::AuditLog(id))
+            {
                 result.push_back(log);
             }
             if id == end {
@@ -2598,10 +2957,7 @@ impl AnchorKitContract {
 
     pub fn get_session_operation_count(env: Env, session_id: u64) -> Option<u64> {
         let sess_key = StorageKey::Session(session_id);
-        let session: Session = match env.storage().persistent().get::<_, Session>(&sess_key) {
-            Some(s) => s,
-            None => return None,
-        };
+        let session: Session = env.storage().persistent().get::<_, Session>(&sess_key)?;
         let now = env.ledger().timestamp();
         if now >= session.expires_at {
             return None;
@@ -2647,7 +3003,10 @@ impl AnchorKitContract {
             panic_with_error!(&env, ErrorCode::ValidationError);
         }
         let key = StorageKey::MetadataCache(anchor.clone());
-        let existing: Option<MetadataCache> = env.storage().persistent().get(&key)
+        let existing: Option<MetadataCache> = env
+            .storage()
+            .persistent()
+            .get(&key)
             .or_else(|| env.storage().temporary().get(&key));
         if let Some(existing) = existing {
             let m = &existing.metadata;
@@ -2663,7 +3022,11 @@ impl AnchorKitContract {
             }
         }
         let now = env.ledger().timestamp();
-        let entry = MetadataCache { metadata, cached_at: now, ttl_seconds };
+        let entry = MetadataCache {
+            metadata,
+            cached_at: now,
+            ttl_seconds,
+        };
         if ttl_seconds == 0 {
             // Persistent storage is not subject to network-level eviction within
             // its TTL window, so ttl_seconds=0 ("never expire at app level") is
@@ -2671,27 +3034,42 @@ impl AnchorKitContract {
             // #1359: evict any prior temporary entry so it cannot shadow this one.
             env.storage().temporary().remove(&key);
             env.storage().persistent().set(&key, &entry);
-            env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
         } else {
-            let ledger_ttl = if ttl_seconds > MIN_TEMP_TTL as u64 { ttl_seconds as u32 } else { MIN_TEMP_TTL };
+            let ledger_ttl = if ttl_seconds > MIN_TEMP_TTL as u64 {
+                ttl_seconds as u32
+            } else {
+                MIN_TEMP_TTL
+            };
             env.storage().temporary().set(&key, &entry);
-            env.storage().temporary().extend_ttl(&key, ledger_ttl, ledger_ttl);
+            env.storage()
+                .temporary()
+                .extend_ttl(&key, ledger_ttl, ledger_ttl);
         }
 
         Self::add_to_cached_anchors(&env, &anchor);
 
         // #1361: emit governance event.
         let now = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("mcache")),
-            MetadataCached { anchor, ttl_seconds, timestamp: now },
-        );
+            MetadataCached {
+                anchor,
+                ttl_seconds,
+                timestamp: now,
+            },
+        ));
     }
 
     pub fn get_cached_metadata(env: Env, anchor: Address) -> AnchorMetadata {
         let key = StorageKey::MetadataCache(anchor);
         // ttl_seconds=0 entries are stored persistently; all others are temporary.
-        let entry: MetadataCache = env.storage().persistent().get(&key)
+        let entry: MetadataCache = env
+            .storage()
+            .persistent()
+            .get(&key)
             .or_else(|| env.storage().temporary().get(&key))
             .unwrap_or_else(|| panic_with_error!(&env, ErrorCode::CacheNotFound));
         let now = env.ledger().timestamp();
@@ -2707,9 +3085,17 @@ impl AnchorKitContract {
     /// `Ok(0)` means the entry was just cached at the current ledger timestamp.
     pub fn get_cache_age_seconds(env: Env, anchor: Address) -> Result<u64, ErrorCode> {
         let key = StorageKey::MetadataCache(anchor);
-        let entry: MetadataCache = env.storage().persistent().get(&key)
+        let entry: MetadataCache = env
+            .storage()
+            .persistent()
+            .get(&key)
             .ok_or(ErrorCode::CacheNotFound)
-            .or_else(|_| env.storage().temporary().get(&key).ok_or(ErrorCode::CacheNotFound))?;
+            .or_else(|_| {
+                env.storage()
+                    .temporary()
+                    .get(&key)
+                    .ok_or(ErrorCode::CacheNotFound)
+            })?;
         let now = env.ledger().timestamp();
         Ok(now.saturating_sub(entry.cached_at))
     }
@@ -2718,7 +3104,10 @@ impl AnchorKitContract {
     pub fn refresh_metadata_cache(env: Env, anchor: Address) -> AnchorMetadata {
         Self::require_admin(&env);
         let key = StorageKey::MetadataCache(anchor.clone());
-        let entry: MetadataCache = env.storage().persistent().get(&key)
+        let entry: MetadataCache = env
+            .storage()
+            .persistent()
+            .get(&key)
             .or_else(|| env.storage().temporary().get(&key))
             .unwrap_or_else(|| panic_with_error!(&env, ErrorCode::CacheNotFound));
         let metadata = entry.metadata.clone();
@@ -2736,7 +3125,9 @@ impl AnchorKitContract {
                 }
             }
             env.storage().persistent().set(&list_key, &new_list);
-            env.storage().persistent().extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
+            env.storage()
+                .persistent()
+                .extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
         }
         metadata
     }
@@ -2804,16 +3195,19 @@ impl AnchorKitContract {
         let weighted_sum = UPTIME_WEIGHT * uptime_score
             + REPUTATION_WEIGHT * reputation_score
             + SPEED_WEIGHT * speed_score;
-        
+
         // Divide by (100 * SCALE_FACTOR) to get final score: 100 for weights, SCALE_FACTOR for precision
         let health_score = weighted_sum / (100 * SCALE_FACTOR);
 
         // Ensure score is capped at 100
-        let final_score = if health_score > 100 { 100 } else { health_score as u32 };
 
         // The getter is read-only and returns the score unconditionally; policy
         // checks against the configured minimum live in `is_anchor_healthy`.
-        final_score
+        if health_score > 100 {
+            100
+        } else {
+            health_score as u32
+        }
     }
 
     /// Returns `true` when the anchor's health score meets the configured
@@ -2846,7 +3240,6 @@ impl AnchorKitContract {
         threshold == 0 || score >= threshold
     }
 
-
     /// Issue #276: list all anchors that currently have active metadata cache entries.
     ///
     /// Filters out any anchor whose temporary cache keys have all been evicted, and
@@ -2854,7 +3247,9 @@ impl AnchorKitContract {
     /// unboundedly after natural TTL eviction.
     pub fn list_cached_anchors(env: Env) -> Vec<Address> {
         let list_key = soroban_sdk::vec![&env, symbol_short!("CANCHORS")];
-        let list: Vec<Address> = env.storage().persistent()
+        let list: Vec<Address> = env
+            .storage()
+            .persistent()
             .get::<_, Vec<Address>>(&list_key)
             .unwrap_or_else(|| Vec::new(&env));
 
@@ -2879,7 +3274,9 @@ impl AnchorKitContract {
         // Write back the pruned list so stale entries don't accumulate in persistent storage.
         if pruned {
             env.storage().persistent().set(&list_key, &active);
-            env.storage().persistent().extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
+            env.storage()
+                .persistent()
+                .extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
         }
 
         active
@@ -2889,7 +3286,13 @@ impl AnchorKitContract {
     // Capabilities cache
     // -----------------------------------------------------------------------
 
-    pub fn cache_capabilities(env: Env, anchor: Address, toml_url: String, capabilities: Vec<u32>, ttl_seconds: u64) {
+    pub fn cache_capabilities(
+        env: Env,
+        anchor: Address,
+        toml_url: String,
+        capabilities: Vec<u32>,
+        ttl_seconds: u64,
+    ) {
         Self::require_admin(&env);
         if ttl_seconds > MAX_TTL_SECONDS {
             panic_with_error!(&env, ErrorCode::ValidationError);
@@ -2907,26 +3310,50 @@ impl AnchorKitContract {
             panic_with_error!(&env, ErrorCode::InvalidEndpointFormat);
         }
 
+        // #1432: reject empty, duplicated or unknown service codes, same as
+        // `configure_services`, so the cache cannot hold invalid capabilities.
+        if let Err(e) = Self::validate_service_codes(&env, &capabilities) {
+            panic_with_error!(&env, e);
+        }
+
         let now = env.ledger().timestamp();
-        let entry = CapabilitiesCache { toml_url, capabilities, cached_at: now, ttl_seconds };
+        let entry = CapabilitiesCache {
+            toml_url,
+            capabilities,
+            cached_at: now,
+            ttl_seconds,
+        };
         let key = StorageKey::CapabilitiesCache(anchor.clone());
-        let ledger_ttl = if ttl_seconds > MIN_TEMP_TTL as u64 { ttl_seconds as u32 } else { MIN_TEMP_TTL };
+        let ledger_ttl = if ttl_seconds > MIN_TEMP_TTL as u64 {
+            ttl_seconds as u32
+        } else {
+            MIN_TEMP_TTL
+        };
         env.storage().temporary().set(&key, &entry);
-        env.storage().temporary().extend_ttl(&key, ledger_ttl, ledger_ttl);
+        env.storage()
+            .temporary()
+            .extend_ttl(&key, ledger_ttl, ledger_ttl);
 
         Self::add_to_cached_anchors(&env, &anchor);
 
         // #1361: emit governance event.
         let now = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("ccache")),
-            CapabilitiesCached { anchor, ttl_seconds, timestamp: now },
-        );
+            CapabilitiesCached {
+                anchor,
+                ttl_seconds,
+                timestamp: now,
+            },
+        ));
     }
 
     pub fn get_cached_capabilities(env: Env, anchor: Address) -> CapabilitiesCache {
         let key = StorageKey::CapabilitiesCache(anchor);
-        let entry: CapabilitiesCache = env.storage().temporary().get(&key)
+        let entry: CapabilitiesCache = env
+            .storage()
+            .temporary()
+            .get(&key)
             .unwrap_or_else(|| panic_with_error!(&env, ErrorCode::CacheNotFound));
         let now = env.ledger().timestamp();
         // ttl_seconds = 0 means "never expire" — skip the expiry check to prevent refresh loops
@@ -2954,7 +3381,9 @@ impl AnchorKitContract {
                     }
                 }
                 env.storage().persistent().set(&list_key, &new_list);
-                env.storage().persistent().extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
             }
         }
     }
@@ -2965,7 +3394,9 @@ impl AnchorKitContract {
     pub fn invalidate_all_caches(env: Env) {
         Self::require_admin(&env);
         let list_key = soroban_sdk::vec![&env, symbol_short!("CANCHORS")];
-        let anchors: Vec<Address> = env.storage().persistent()
+        let anchors: Vec<Address> = env
+            .storage()
+            .persistent()
             .get::<_, Vec<Address>>(&list_key)
             .unwrap_or_else(|| Vec::new(&env));
 
@@ -2996,12 +3427,14 @@ impl AnchorKitContract {
         // Clear the anchor list
         let empty: Vec<Address> = Vec::new(&env);
         env.storage().persistent().set(&list_key, &empty);
-        env.storage().persistent().extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("cache"), symbol_short!("invall")),
             count,
-        );
+        ));
     }
 
     // -----------------------------------------------------------------------
@@ -3029,9 +3462,9 @@ impl AnchorKitContract {
         let mut name_buf = [0u8; 32];
         migration_name.copy_into_slice(&mut name_buf[..name_len]);
         for &byte in name_buf[..name_len].iter() {
-            let is_valid = (byte >= b'a' && byte <= b'z')
-                || (byte >= b'A' && byte <= b'Z')
-                || (byte >= b'0' && byte <= b'9')
+            let is_valid = byte.is_ascii_lowercase()
+                || byte.is_ascii_uppercase()
+                || byte.is_ascii_digit()
                 || byte == b'_';
             if !is_valid {
                 panic_with_error!(&env, ErrorCode::ValidationError);
@@ -3039,7 +3472,8 @@ impl AnchorKitContract {
         }
 
         // Track migration completion to prevent re-running the same migration
-        let name_str = core::str::from_utf8(&name_buf[..name_len]).unwrap_or_else(|_| panic_with_error!(&env, ErrorCode::ValidationError));
+        let name_str = core::str::from_utf8(&name_buf[..name_len])
+            .unwrap_or_else(|_| panic_with_error!(&env, ErrorCode::ValidationError));
         let migration_key = Symbol::new(&env, name_str);
         if inst.has(&migration_key) {
             panic_with_error!(&env, ErrorCode::ValidationError);
@@ -3050,10 +3484,10 @@ impl AnchorKitContract {
         inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
 
         // Emit migration event for tracking
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("migr"), symbol_short!("compl")),
             migration_name,
-        );
+        ));
     }
 
     /// Replace the contract's code with a previously installed WASM (admin-only).
@@ -3084,10 +3518,15 @@ impl AnchorKitContract {
         inst.extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
 
         let now = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("upgraded")),
-            ContractUpgraded { old_version, new_version, new_wasm_hash, timestamp: now },
-        );
+            ContractUpgraded {
+                old_version,
+                new_version,
+                new_wasm_hash,
+                timestamp: now,
+            },
+        ));
     }
 
     /// Returns the current contract code version (starts at 1 and is
@@ -3105,13 +3544,20 @@ impl AnchorKitContract {
 
     pub fn set_health_failure_threshold(env: Env, threshold: u32) {
         Self::require_admin(&env);
-        env.storage().instance().set(&key_health_threshold(&env), &threshold);
-        env.storage().instance().extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
+        env.storage()
+            .instance()
+            .set(&key_health_threshold(&env), &threshold);
+        env.storage()
+            .instance()
+            .extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
         let now = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("hlththr")),
-            HealthThresholdSet { threshold, timestamp: now },
-        );
+            HealthThresholdSet {
+                threshold,
+                timestamp: now,
+            },
+        ));
     }
 
     pub fn update_health_status(
@@ -3133,11 +3579,13 @@ impl AnchorKitContract {
         };
         let key = StorageKey::Health(anchor.clone());
         env.storage().persistent().set(&key, &status);
-        env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         let now = env.ledger().timestamp();
         // #1361: emit on every health update, not only on auto-deactivation.
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("hlthupd")),
             HealthStatusUpdated {
                 anchor: anchor.clone(),
@@ -3146,7 +3594,7 @@ impl AnchorKitContract {
                 availability_percent,
                 timestamp: now,
             },
-        );
+        ));
 
         let threshold: u32 = env
             .storage()
@@ -3164,11 +3612,19 @@ impl AnchorKitContract {
                 if meta.is_active {
                     meta.is_active = false;
                     env.storage().persistent().set(&meta_key, &meta);
-                    env.storage().persistent().extend_ttl(&meta_key, PERSISTENT_TTL, PERSISTENT_TTL);
-                    env.events().publish(
-                        (symbol_short!("anchor"), symbol_short!("deactiv")),
-                        AnchorDeactivated { anchor, failure_count, threshold },
+                    env.storage().persistent().extend_ttl(
+                        &meta_key,
+                        PERSISTENT_TTL,
+                        PERSISTENT_TTL,
                     );
+                    env.events().publish_event(&crate::events::AnchorEvent::new(
+                        (symbol_short!("anchor"), symbol_short!("deactiv")),
+                        AnchorDeactivated {
+                            anchor,
+                            failure_count,
+                            threshold,
+                        },
+                    ));
                 }
             }
         }
@@ -3204,7 +3660,9 @@ impl AnchorKitContract {
         let quote = env.storage().persistent().get::<_, Quote>(&key);
         // Bump TTL on read so actively-queried quotes don't expire (#1164).
         if quote.is_some() {
-            env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
         }
         quote
     }
@@ -3224,7 +3682,7 @@ impl AnchorKitContract {
             panic_with_error!(&env, ErrorCode::ValidationError);
         }
         let meta_key = StorageKey::AnchorMeta(anchor.clone());
-        
+
         // Preserve existing is_active state: only set to true if no prior record exists.
         // This ensures update_health_status's auto-deactivation is not silently undone
         // by an unrelated metadata update.
@@ -3234,7 +3692,7 @@ impl AnchorKitContract {
             .get::<_, AnchorMetadata>(&meta_key)
             .map(|existing| existing.is_active)
             .unwrap_or(true);
-        
+
         let meta = AnchorMetadata {
             anchor: anchor.clone(),
             reputation_score,
@@ -3246,25 +3704,37 @@ impl AnchorKitContract {
             homepage_url,
         };
         env.storage().persistent().set(&meta_key, &meta);
-        env.storage().persistent().extend_ttl(&meta_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&meta_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         // Maintain ANCHLIST
         let list_key = key_anchor_list(&env);
-        let mut list: Vec<Address> = env.storage().persistent()
+        let mut list: Vec<Address> = env
+            .storage()
+            .persistent()
             .get::<_, Vec<Address>>(&list_key)
             .unwrap_or_else(|| Vec::new(&env));
         if !list.contains(&anchor) {
             list.push_back(anchor.clone());
             env.storage().persistent().set(&list_key, &list);
-            env.storage().persistent().extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
+            env.storage()
+                .persistent()
+                .extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
         }
 
         // #1361: emit governance event.
         let now = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("ameta")),
-            AnchorMetadataSet { anchor, reputation_score, uptime_percentage, is_active, timestamp: now },
-        );
+            AnchorMetadataSet {
+                anchor,
+                reputation_score,
+                uptime_percentage,
+                is_active,
+                timestamp: now,
+            },
+        ));
     }
 
     /// Reactivate an anchor after an administrator has resolved its health
@@ -3280,11 +3750,16 @@ impl AnchorKitContract {
             .unwrap_or_else(|| panic_with_error!(&env, ErrorCode::ValidationError));
         metadata.is_active = true;
         env.storage().persistent().set(&meta_key, &metadata);
-        env.storage().persistent().extend_ttl(&meta_key, PERSISTENT_TTL, PERSISTENT_TTL);
-        env.events().publish(
+        env.storage()
+            .persistent()
+            .extend_ttl(&meta_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("areactiv")),
-            AnchorReactivated { anchor, timestamp: env.ledger().timestamp() },
-        );
+            AnchorReactivated {
+                anchor,
+                timestamp: env.ledger().timestamp(),
+            },
+        ));
     }
 
     /// Remove an anchor from the routing candidate list without deleting its
@@ -3307,16 +3782,22 @@ impl AnchorKitContract {
             }
         }
         env.storage().persistent().set(&list_key, &filtered);
-        env.storage().persistent().extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
-        env.events().publish(
+        env.storage()
+            .persistent()
+            .extend_ttl(&list_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("aremove")),
-            AnchorRemoved { anchor, timestamp: env.ledger().timestamp() },
-        );
+            AnchorRemoved {
+                anchor,
+                timestamp: env.ledger().timestamp(),
+            },
+        ));
     }
 
     pub fn get_routing_anchors(env: Env) -> Vec<Address> {
         let list_key = key_anchor_list(&env);
-        env.storage().persistent()
+        env.storage()
+            .persistent()
             .get::<_, Vec<Address>>(&list_key)
             .unwrap_or_else(|| Vec::new(&env))
     }
@@ -3339,7 +3820,9 @@ impl AnchorKitContract {
         match jurisdiction.clone() {
             Some(j) => {
                 env.storage().persistent().set(&key, &j);
-                env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
             }
             None => {
                 env.storage().persistent().remove(&key);
@@ -3347,10 +3830,14 @@ impl AnchorKitContract {
         }
         // #1361: emit governance event.
         let now = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("ajurisd")),
-            AnchorJurisdictionSet { anchor, jurisdiction, timestamp: now },
-        );
+            AnchorJurisdictionSet {
+                anchor,
+                jurisdiction,
+                timestamp: now,
+            },
+        ));
     }
 
     /// Returns the jurisdiction registered for an anchor, if any.
@@ -3381,26 +3868,36 @@ impl AnchorKitContract {
         let reputation_sym = Symbol::new(&env, "HighestReputation");
         let balanced_sym = Symbol::new(&env, "Balanced");
         let weighted_sym = Symbol::new(&env, "Weighted");
-        let strategy_sym = options.strategy.get(0)
+        let strategy_sym = options
+            .strategy
+            .get(0)
             .unwrap_or_else(|| panic_with_error!(&env, ErrorCode::InvalidStrategy));
         if strategy_sym != lowest_fee_sym
             && strategy_sym != lowest_total_cost_sym
             && strategy_sym != fastest_sym
             && strategy_sym != reputation_sym
             && strategy_sym != balanced_sym
-            && strategy_sym != weighted_sym {
+            && strategy_sym != weighted_sym
+        {
             panic_with_error!(&env, ErrorCode::InvalidStrategy);
         }
 
         let now = env.ledger().timestamp();
-        let anchors: Vec<Address> = env.storage().persistent()
+        let anchors: Vec<Address> = env
+            .storage()
+            .persistent()
             .get::<_, Vec<Address>>(&key_anchor_list(&env))
             .unwrap_or_else(|| Vec::new(&env));
         let mut candidates: Vec<RouteCandidate> = Vec::new(&env);
 
         for anchor in anchors.iter() {
             let eligible = Self::eligible_routing_quote(
-                &env, &options, &anchor, now, options.min_reputation, false,
+                &env,
+                &options,
+                &anchor,
+                now,
+                options.min_reputation,
+                false,
             );
             let reason = if eligible.is_some() {
                 String::from_str(&env, "Eligible")
@@ -3413,23 +3910,39 @@ impl AnchorKitContract {
                 } else if strategy_sym == lowest_total_cost_sym {
                     -(Self::routing_total_cost(&env, &options.request, quote) as i64)
                 } else if strategy_sym == fastest_sym {
-                    let meta: Option<AnchorMetadata> = env.storage().persistent()
+                    let meta: Option<AnchorMetadata> = env
+                        .storage()
+                        .persistent()
                         .get(&StorageKey::AnchorMeta(anchor.clone()));
                     -(meta.map(|m| m.average_settlement_time).unwrap_or(u64::MAX) as i64)
                 } else if strategy_sym == reputation_sym {
-                    let meta: Option<AnchorMetadata> = env.storage().persistent()
+                    let meta: Option<AnchorMetadata> = env
+                        .storage()
+                        .persistent()
                         .get(&StorageKey::AnchorMeta(anchor.clone()));
                     meta.map(|m| m.reputation_score as i64).unwrap_or(0)
                 } else if strategy_sym == balanced_sym {
-                    let meta: Option<AnchorMetadata> = env.storage().persistent()
+                    let meta: Option<AnchorMetadata> = env
+                        .storage()
+                        .persistent()
                         .get(&StorageKey::AnchorMeta(anchor.clone()));
                     let fee_term = if quote.fee_percentage > 0 {
                         40_000 / quote.fee_percentage as u64
-                    } else { 40_001 };
-                    let time_term = meta.as_ref()
-                        .map(|m| 30_000u64.checked_div(m.average_settlement_time).unwrap_or(30_001))
+                    } else {
+                        40_001
+                    };
+                    let time_term = meta
+                        .as_ref()
+                        .map(|m| {
+                            30_000u64
+                                .checked_div(m.average_settlement_time)
+                                .unwrap_or(30_001)
+                        })
                         .unwrap_or(30_001);
-                    let rep_term = meta.as_ref().map(|m| m.reputation_score as u64 * 3_000 / 10_000).unwrap_or(0);
+                    let rep_term = meta
+                        .as_ref()
+                        .map(|m| m.reputation_score as u64 * 3_000 / 10_000)
+                        .unwrap_or(0);
                     (fee_term + time_term + rep_term) as i64
                 } else {
                     Self::routing_health_score(&env, &anchor)
@@ -3437,7 +3950,11 @@ impl AnchorKitContract {
             } else {
                 i64::MIN
             };
-            candidates.push_back(RouteCandidate { anchor, score, reason });
+            candidates.push_back(RouteCandidate {
+                anchor,
+                score,
+                reason,
+            });
         }
 
         // Stable insertion sort: higher score first, registration order breaks ties.
@@ -3461,44 +3978,85 @@ impl AnchorKitContract {
         anchor: &Address,
         now: u64,
     ) -> String {
-        let metadata: Option<AnchorMetadata> = env.storage().persistent()
+        let metadata: Option<AnchorMetadata> = env
+            .storage()
+            .persistent()
             .get(&StorageKey::AnchorMeta(anchor.clone()));
         let reason = match metadata {
             None => "NoMetadata",
             Some(m) if !m.is_active => "Inactive",
             Some(m) if m.reputation_score < options.min_reputation => "LowReputation",
             Some(_) if options.jurisdiction.is_some() => {
-                let j: Option<String> = env.storage().persistent()
+                let j: Option<String> = env
+                    .storage()
+                    .persistent()
                     .get(&StorageKey::AnchorJurisdiction(anchor.clone()));
                 if crate::types::anchor_matches_jurisdiction(&options.jurisdiction, &j) {
                     ""
-                } else { "Jurisdiction" }
+                } else {
+                    "Jurisdiction"
+                }
             }
             Some(_) if options.require_kyc => {
-                let services: Option<AnchorServices> = env.storage().persistent()
+                let services: Option<AnchorServices> = env
+                    .storage()
+                    .persistent()
                     .get(&StorageKey::Services(anchor.clone()));
                 if services.is_some_and(|s| s.services.contains(SERVICE_KYC)) {
                     ""
-                } else { "MissingKyc" }
+                } else {
+                    "MissingKyc"
+                }
             }
             Some(_) => "",
         };
         if !reason.is_empty() {
             return String::from_str(env, reason);
         }
-        let quote_id: Option<u64> = env.storage().persistent()
+        if env
+            .storage()
+            .persistent()
+            .get::<_, bool>(&StorageKey::AttestorRevoked(anchor.clone()))
+            .unwrap_or(false)
+        {
+            return String::from_str(env, "Revoked");
+        }
+        if env
+            .storage()
+            .persistent()
+            .get::<_, bool>(&StorageKey::AttestorSuspended(anchor.clone()))
+            .unwrap_or(false)
+        {
+            return String::from_str(env, "Suspended");
+        }
+        let services: Option<AnchorServices> = env
+            .storage()
+            .persistent()
+            .get(&StorageKey::Services(anchor.clone()));
+        if !services.is_some_and(|s| s.services.contains(SERVICE_QUOTES)) {
+            return String::from_str(env, "MissingQuotesService");
+        }
+        let quote_id: Option<u64> = env
+            .storage()
+            .persistent()
             .get(&StorageKey::LatestQuote(anchor.clone()));
         let quote_id = match quote_id {
             Some(id) => id,
             None => return String::from_str(env, "NoQuote"),
         };
-        let quote: Option<Quote> = env.storage().persistent()
+        let quote: Option<Quote> = env
+            .storage()
+            .persistent()
             .get(&StorageKey::Quote(anchor.clone(), quote_id));
         match quote {
             None => String::from_str(env, "NoQuote"),
             Some(q) if q.valid_until <= now => String::from_str(env, "ExpiredQuote"),
-            Some(q) if options.request.amount < q.minimum_amount
-                || options.request.amount > q.maximum_amount => String::from_str(env, "AmountOutOfRange"),
+            Some(q)
+                if options.request.amount < q.minimum_amount
+                    || options.request.amount > q.maximum_amount =>
+            {
+                String::from_str(env, "AmountOutOfRange")
+            }
             Some(_) => String::from_str(env, "FallbackOnly"),
         }
     }
@@ -3539,15 +4097,17 @@ impl AnchorKitContract {
     /// `(quote, expired)` event (see [`Self::emit_quote_expired_once`]) and the
     /// selected anchor emits `RoutingDecisionEvent`.
     fn select_routing_quote(env: &Env, options: &RoutingOptions, emit_events: bool) -> Quote {
-        let lowest_fee_sym = Symbol::new(&env, "LowestFee");
-        let lowest_total_cost_sym = Symbol::new(&env, "LowestTotalCost");
-        let fastest_sym = Symbol::new(&env, "FastestSettlement");
-        let reputation_sym = Symbol::new(&env, "HighestReputation");
-        let balanced_sym = Symbol::new(&env, "Balanced");
-        let weighted_sym = Symbol::new(&env, "Weighted");
+        let lowest_fee_sym = Symbol::new(env, "LowestFee");
+        let lowest_total_cost_sym = Symbol::new(env, "LowestTotalCost");
+        let fastest_sym = Symbol::new(env, "FastestSettlement");
+        let reputation_sym = Symbol::new(env, "HighestReputation");
+        let balanced_sym = Symbol::new(env, "Balanced");
+        let weighted_sym = Symbol::new(env, "Weighted");
 
         // An empty strategy is a malformed request, not a liquidity shortage.
-        let strategy_sym = options.strategy.get(0)
+        let strategy_sym = options
+            .strategy
+            .get(0)
             .unwrap_or_else(|| panic_with_error!(&env, ErrorCode::InvalidStrategy));
 
         // Validate that the strategy symbol is recognized
@@ -3556,32 +4116,42 @@ impl AnchorKitContract {
             && strategy_sym != fastest_sym
             && strategy_sym != reputation_sym
             && strategy_sym != balanced_sym
-            && strategy_sym != weighted_sym {
+            && strategy_sym != weighted_sym
+        {
             panic_with_error!(&env, ErrorCode::InvalidStrategy);
         }
 
         let now = env.ledger().timestamp();
-        let list_key = key_anchor_list(&env);
-        let anchors: Vec<Address> = env.storage().persistent()
+        let list_key = key_anchor_list(env);
+        let anchors: Vec<Address> = env
+            .storage()
+            .persistent()
             .get::<_, Vec<Address>>(&list_key)
-            .unwrap_or_else(|| Vec::new(&env));
+            .unwrap_or_else(|| Vec::new(env));
 
         // Only anchors whose latest quote covers the requested pair are loaded
         // (#1511); `anchors` is still consulted so `remove_anchor` is honoured.
-        let pair_anchors: Vec<Address> = env.storage().persistent()
+        let pair_anchors: Vec<Address> = env
+            .storage()
+            .persistent()
             .get(&StorageKey::PairAnchors(
                 options.request.base_asset.clone(),
                 options.request.quote_asset.clone(),
             ))
-            .unwrap_or_else(|| Vec::new(&env));
+            .unwrap_or_else(|| Vec::new(env));
 
-        let mut candidates: Vec<Quote> = Vec::new(&env);
+        let mut candidates: Vec<Quote> = Vec::new(env);
         for anchor in pair_anchors.iter() {
             if !anchors.contains(&anchor) {
                 continue;
             }
             if let Some(quote) = Self::eligible_routing_quote(
-                env, options, &anchor, now, options.min_reputation, emit_events,
+                env,
+                options,
+                &anchor,
+                now,
+                options.min_reputation,
+                emit_events,
             ) {
                 candidates.push_back(quote);
             }
@@ -3603,8 +4173,12 @@ impl AnchorKitContract {
                     Some(m) => m,
                     None => continue,
                 };
-                if !meta.is_active { continue; }
-                if meta.reputation_score < options.min_reputation { continue; }
+                if !meta.is_active {
+                    continue;
+                }
+                if meta.reputation_score < options.min_reputation {
+                    continue;
+                }
 
                 // Check jurisdiction filter (regulated flows)
                 if options.jurisdiction.is_some() {
@@ -3622,10 +4196,11 @@ impl AnchorKitContract {
                 // Check KYC requirement filter
                 if options.require_kyc {
                     let services_key = StorageKey::Services(fallback_anchor.clone());
-                    let services_record: AnchorServices = match env.storage().persistent().get(&services_key) {
-                        Some(sr) => sr,
-                        None => continue,
-                    };
+                    let services_record: AnchorServices =
+                        match env.storage().persistent().get(&services_key) {
+                            Some(sr) => sr,
+                            None => continue,
+                        };
                     if !services_record.services.contains(SERVICE_KYC) {
                         continue;
                     }
@@ -3645,19 +4220,24 @@ impl AnchorKitContract {
 
                 if quote.valid_until <= now {
                     if emit_events {
-                        env.events().publish(
+                        env.events().publish_event(&crate::events::AnchorEvent::new(
                             (symbol_short!("quote"),),
                             crate::events::QuoteExpiredEvent {
                                 anchor: fallback_anchor.clone(),
                                 quote_id,
                                 valid_until: quote.valid_until,
                             },
-                        );
+                        ));
                     }
                     continue;
                 }
                 if let Some(quote) = Self::eligible_routing_quote(
-                    env, options, &fallback_anchor, now, 0, emit_events,
+                    env,
+                    options,
+                    &fallback_anchor,
+                    now,
+                    0,
+                    emit_events,
                 ) {
                     candidates.push_back(quote);
                     break;
@@ -3677,7 +4257,7 @@ impl AnchorKitContract {
             && candidates.len() > options.max_anchors
         {
             let mut remaining = candidates;
-            let mut top: Vec<Quote> = Vec::new(&env);
+            let mut top: Vec<Quote> = Vec::new(env);
             while top.len() < options.max_anchors {
                 let mut best_idx: u32 = 0;
                 let mut best_score: i64 = i64::MIN;
@@ -3706,7 +4286,8 @@ impl AnchorKitContract {
             // LowestFee ignores fixed charges from the anchor's SEP-6/SEP-38
             // asset info, which dominate for small amounts. Compare the full
             // cost for this request instead.
-            let total_cost = |q: &Quote| -> u64 { Self::routing_total_cost(env, &options.request, q) };
+            let total_cost =
+                |q: &Quote| -> u64 { Self::routing_total_cost(env, &options.request, q) };
             let mut best_cost = total_cost(&best);
             for q in candidates.iter() {
                 let cost = total_cost(&q);
@@ -3718,13 +4299,17 @@ impl AnchorKitContract {
         } else if strategy_sym == fastest_sym {
             // Need settlement time from metadata
             let meta_key = StorageKey::AnchorMeta(best.anchor.clone());
-            let mut best_time: u64 = env.storage().persistent()
+            let mut best_time: u64 = env
+                .storage()
+                .persistent()
                 .get::<_, AnchorMetadata>(&meta_key)
                 .map(|m| m.average_settlement_time)
                 .unwrap_or(u64::MAX);
             for q in candidates.iter() {
                 let mk = StorageKey::AnchorMeta(q.anchor.clone());
-                let t = env.storage().persistent()
+                let t = env
+                    .storage()
+                    .persistent()
                     .get::<_, AnchorMetadata>(&mk)
                     .map(|m| m.average_settlement_time)
                     .unwrap_or(u64::MAX);
@@ -3735,13 +4320,17 @@ impl AnchorKitContract {
             }
         } else if strategy_sym == reputation_sym {
             let meta_key = StorageKey::AnchorMeta(best.anchor.clone());
-            let mut best_rep: u32 = env.storage().persistent()
+            let mut best_rep: u32 = env
+                .storage()
+                .persistent()
                 .get::<_, AnchorMetadata>(&meta_key)
                 .map(|m| m.reputation_score)
                 .unwrap_or(0);
             for q in candidates.iter() {
                 let mk = StorageKey::AnchorMeta(q.anchor.clone());
-                let rep = env.storage().persistent()
+                let rep = env
+                    .storage()
+                    .persistent()
                     .get::<_, AnchorMetadata>(&mk)
                     .map(|m| m.reputation_score)
                     .unwrap_or(0);
@@ -3757,27 +4346,35 @@ impl AnchorKitContract {
             // one point above the best non-zero value (fee 1 / time 1) instead of dividing by zero.
             let balanced_score = |env: &Env, q: &Quote| -> u64 {
                 let mk = StorageKey::AnchorMeta(q.anchor.clone());
-                let meta: AnchorMetadata = env.storage().persistent()
-                    .get(&mk)
-                    .unwrap_or(AnchorMetadata {
-                        anchor: q.anchor.clone(),
-                        reputation_score: 0,
-                        average_settlement_time: 0,
-                        liquidity_score: 0,
-                        uptime_percentage: 0,
-                        total_volume: 0,
-                        is_active: false,
-                        homepage_url: None,
-                    });
-                let fee_term = if q.fee_percentage > 0 { 40_000 / q.fee_percentage as u64 } else { 40_001 };
-                let time_term = 30_000u64.checked_div(meta.average_settlement_time).unwrap_or(30_001);
+                let meta: AnchorMetadata =
+                    env.storage()
+                        .persistent()
+                        .get(&mk)
+                        .unwrap_or(AnchorMetadata {
+                            anchor: q.anchor.clone(),
+                            reputation_score: 0,
+                            average_settlement_time: 0,
+                            liquidity_score: 0,
+                            uptime_percentage: 0,
+                            total_volume: 0,
+                            is_active: false,
+                            homepage_url: None,
+                        });
+                let fee_term = if q.fee_percentage > 0 {
+                    40_000 / q.fee_percentage as u64
+                } else {
+                    40_001
+                };
+                let time_term = 30_000u64
+                    .checked_div(meta.average_settlement_time)
+                    .unwrap_or(30_001);
                 // Scale reputation (0–10_000) to a 0–3_000 range to match the weight of other terms.
                 let rep_term = meta.reputation_score as u64 * 3_000 / 10_000;
                 fee_term + time_term + rep_term
             };
-            let mut best_score = balanced_score(&env, &best);
+            let mut best_score = balanced_score(env, &best);
             for q in candidates.iter() {
-                let score = balanced_score(&env, &q);
+                let score = balanced_score(env, &q);
                 if score > best_score {
                     best_score = score;
                     best = q;
@@ -3787,13 +4384,12 @@ impl AnchorKitContract {
             // Weighted strategy: select anchor proportionally based on health score
             // Health score = availability_percent (0-100) - (failure_count * 10)
             // Higher health score = higher probability of selection
-            let health_score = |env: &Env, q: &Quote| -> i64 {
-                Self::routing_health_score(env, &q.anchor)
-            };
+            let health_score =
+                |env: &Env, q: &Quote| -> i64 { Self::routing_health_score(env, &q.anchor) };
 
             let mut total_score: i64 = 0;
             for q in candidates.iter() {
-                total_score += health_score(&env, &q);
+                total_score += health_score(env, &q);
             }
 
             if total_score == 0 {
@@ -3804,7 +4400,7 @@ impl AnchorKitContract {
                 let random_score: u64 = env.prng().gen_range(0u64..total_score as u64);
                 let mut cumulative: u64 = 0;
                 for q in candidates.iter() {
-                    let score = health_score(&env, &q) as u64;
+                    let score = health_score(env, &q) as u64;
                     if score == 0 {
                         continue;
                     }
@@ -3818,21 +4414,21 @@ impl AnchorKitContract {
         }
 
         let strategy_str = if strategy_sym == lowest_fee_sym {
-            String::from_str(&env, "LowestFee")
+            String::from_str(env, "LowestFee")
         } else if strategy_sym == lowest_total_cost_sym {
-            String::from_str(&env, "LowestTotalCost")
+            String::from_str(env, "LowestTotalCost")
         } else if strategy_sym == fastest_sym {
-            String::from_str(&env, "FastestSettlement")
+            String::from_str(env, "FastestSettlement")
         } else if strategy_sym == reputation_sym {
-            String::from_str(&env, "HighestReputation")
+            String::from_str(env, "HighestReputation")
         } else if strategy_sym == weighted_sym {
-            String::from_str(&env, "Weighted")
+            String::from_str(env, "Weighted")
         } else {
-            String::from_str(&env, "Balanced")
+            String::from_str(env, "Balanced")
         };
 
         if emit_events {
-            env.events().publish(
+            env.events().publish_event(&crate::events::AnchorEvent::new(
                 (symbol_short!("routing"),),
                 crate::events::RoutingDecisionEvent {
                     anchor: best.anchor.clone(),
@@ -3840,7 +4436,7 @@ impl AnchorKitContract {
                     quote_id: best.quote_id,
                     ledger_sequence: env.ledger().sequence(),
                 },
-            );
+            ));
         }
 
         best
@@ -3851,18 +4447,23 @@ impl AnchorKitContract {
     /// stellar.toml has been cached. Withdrawals use the withdrawal schedule;
     /// all other operations use deposits. Missing metadata means no fixed fee.
     fn routing_total_cost(env: &Env, request: &RoutingRequest, quote: &Quote) -> u64 {
-        let percentage_fee = (request.amount as u128 * quote.fee_percentage as u128 / 10_000) as u64;
-        let fixed_fee = env.storage()
+        let percentage_fee =
+            (request.amount as u128 * quote.fee_percentage as u128 / 10_000) as u64;
+        let fixed_fee = env
+            .storage()
             .temporary()
             .get::<_, StellarToml>(&StorageKey::TomlCache(quote.anchor.clone()))
             .and_then(|toml| {
-                toml.currencies.iter().find(|asset| asset.code == request.base_asset).map(|asset| {
-                    if request.operation_type == 2 {
-                        asset.withdrawal_fee_fixed
-                    } else {
-                        asset.deposit_fee_fixed
-                    }
-                })
+                toml.currencies
+                    .iter()
+                    .find(|asset| asset.code == request.base_asset)
+                    .map(|asset| {
+                        if request.operation_type == 2 {
+                            asset.withdrawal_fee_fixed
+                        } else {
+                            asset.deposit_fee_fixed
+                        }
+                    })
             })
             .unwrap_or(0);
         percentage_fee.saturating_add(fixed_fee)
@@ -3872,14 +4473,16 @@ impl AnchorKitContract {
     /// `availability_percent - failure_count * 10`, floored at 0.
     fn routing_health_score(env: &Env, anchor: &Address) -> i64 {
         let health_key = StorageKey::Health(anchor.clone());
-        let health: HealthStatus = env.storage().persistent()
-            .get(&health_key)
-            .unwrap_or(HealthStatus {
-                anchor: anchor.clone(),
-                latency_ms: 0,
-                failure_count: 0,
-                availability_percent: 100,
-            });
+        let health: HealthStatus =
+            env.storage()
+                .persistent()
+                .get(&health_key)
+                .unwrap_or(HealthStatus {
+                    anchor: anchor.clone(),
+                    latency_ms: 0,
+                    failure_count: 0,
+                    availability_percent: 100,
+                });
         let score = health.availability_percent as i64 - (health.failure_count as i64 * 10);
         score.max(0)
     }
@@ -3898,14 +4501,21 @@ impl AnchorKitContract {
     ) -> Option<Quote> {
         let meta_key = StorageKey::AnchorMeta(anchor.clone());
         let meta: AnchorMetadata = env.storage().persistent().get(&meta_key)?;
-        if !meta.is_active { return None; }
-        if meta.reputation_score < min_reputation { return None; }
+        if !meta.is_active {
+            return None;
+        }
+        if meta.reputation_score < min_reputation {
+            return None;
+        }
 
         // Check jurisdiction filter (regulated flows)
         if options.jurisdiction.is_some() {
             let j_key = StorageKey::AnchorJurisdiction(anchor.clone());
             let anchor_jurisdiction: Option<String> = env.storage().persistent().get(&j_key);
-            if !crate::types::anchor_matches_jurisdiction(&options.jurisdiction, &anchor_jurisdiction) {
+            if !crate::types::anchor_matches_jurisdiction(
+                &options.jurisdiction,
+                &anchor_jurisdiction,
+            ) {
                 return None;
             }
         }
@@ -3919,11 +4529,47 @@ impl AnchorKitContract {
             }
         }
 
-        // Get latest quote for this anchor
-        let quote_id: u64 = env.storage().persistent().get(&StorageKey::LatestQuote(anchor.clone()))?;
-        let quote: Quote = env.storage().persistent().get(&StorageKey::Quote(anchor.clone(), quote_id))?;
+        // Revoked or suspended anchors must not win routing, even with a valid
+        // quote still on file: `submit_quote` would reject them.
+        if env
+            .storage()
+            .persistent()
+            .get::<_, bool>(&StorageKey::AttestorRevoked(anchor.clone()))
+            .unwrap_or(false)
+        {
+            return None;
+        }
+        if env
+            .storage()
+            .persistent()
+            .get::<_, bool>(&StorageKey::AttestorSuspended(anchor.clone()))
+            .unwrap_or(false)
+        {
+            return None;
+        }
 
-        if env.storage().persistent().has(&StorageKey::QuoteCancelled(anchor.clone(), quote_id)) {
+        // An anchor that no longer advertises SERVICE_QUOTES cannot serve quotes.
+        let services_key = StorageKey::Services(anchor.clone());
+        let services_record: AnchorServices = env.storage().persistent().get(&services_key)?;
+        if !services_record.services.contains(SERVICE_QUOTES) {
+            return None;
+        }
+
+        // Get latest quote for this anchor
+        let quote_id: u64 = env
+            .storage()
+            .persistent()
+            .get(&StorageKey::LatestQuote(anchor.clone()))?;
+        let quote: Quote = env
+            .storage()
+            .persistent()
+            .get(&StorageKey::Quote(anchor.clone(), quote_id))?;
+
+        if env
+            .storage()
+            .persistent()
+            .has(&StorageKey::QuoteCancelled(anchor.clone(), quote_id))
+        {
             return None;
         }
 
@@ -3935,7 +4581,9 @@ impl AnchorKitContract {
             }
             return None;
         }
-        if options.request.amount < quote.minimum_amount || options.request.amount > quote.maximum_amount {
+        if options.request.amount < quote.minimum_amount
+            || options.request.amount > quote.maximum_amount
+        {
             return None;
         }
         Some(quote)
@@ -3949,22 +4597,30 @@ impl AnchorKitContract {
             return;
         }
         env.storage().persistent().set(&key, &true);
-        env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
-        env.events().publish(
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("quote"), symbol_short!("expired")),
             crate::events::QuoteExpiredEvent {
                 anchor: anchor.clone(),
                 quote_id,
                 valid_until,
             },
-        );
+        ));
     }
 
     // -----------------------------------------------------------------------
     // Anchor Info Discovery
     // -----------------------------------------------------------------------
 
-    pub fn fetch_anchor_info(env: Env, anchor: Address, toml_data: StellarToml, network_passphrase: String, ttl_override: Option<u64>) {
+    pub fn fetch_anchor_info(
+        env: Env,
+        anchor: Address,
+        toml_data: StellarToml,
+        network_passphrase: String,
+        ttl_override: Option<u64>,
+    ) {
         anchor.require_auth();
         // Only registered attestors may cache TOML data. Without this, any funded
         // account could append itself to CANCHORS and grow it without bound.
@@ -3994,7 +4650,9 @@ impl AnchorKitContract {
             panic_with_error!(&env, ErrorCode::ValidationError);
         }
         let mut toml_np_buf = [0u8; 256];
-        toml_data.network_passphrase.copy_into_slice(&mut toml_np_buf[..toml_np_len]);
+        toml_data
+            .network_passphrase
+            .copy_into_slice(&mut toml_np_buf[..toml_np_len]);
         let toml_np_str = core::str::from_utf8(&toml_np_buf[..toml_np_len]).unwrap_or("");
         if toml_np_str != np_str {
             panic_with_error!(&env, ErrorCode::ValidationError);
@@ -4006,7 +4664,9 @@ impl AnchorKitContract {
             panic_with_error!(&env, ErrorCode::InvalidEndpointFormat);
         }
         let mut ts_buf = [0u8; 2048];
-        toml_data.transfer_server.copy_into_slice(&mut ts_buf[..ts_len]);
+        toml_data
+            .transfer_server
+            .copy_into_slice(&mut ts_buf[..ts_len]);
         let transfer_server_str = core::str::from_utf8(&ts_buf[..ts_len]).unwrap_or("");
         if validate_anchor_domain(transfer_server_str).is_err() {
             panic_with_error!(&env, ErrorCode::InvalidEndpointFormat);
@@ -4030,9 +4690,15 @@ impl AnchorKitContract {
             ttl_seconds,
         };
         let key = StorageKey::TomlCache(anchor.clone());
-        let ledger_ttl = if ttl_seconds as u32 > MIN_TEMP_TTL { ttl_seconds as u32 } else { MIN_TEMP_TTL };
+        let ledger_ttl = if ttl_seconds as u32 > MIN_TEMP_TTL {
+            ttl_seconds as u32
+        } else {
+            MIN_TEMP_TTL
+        };
         env.storage().temporary().set(&key, &cached);
-        env.storage().temporary().extend_ttl(&key, ledger_ttl, ledger_ttl);
+        env.storage()
+            .temporary()
+            .extend_ttl(&key, ledger_ttl, ledger_ttl);
 
         Self::add_to_cached_anchors(&env, &anchor);
     }
@@ -4053,7 +4719,7 @@ impl AnchorKitContract {
     pub fn refresh_anchor_info(env: Env, anchor: Address, force: bool) {
         anchor.require_auth();
         let key = StorageKey::TomlCache(anchor);
-        
+
         if force {
             env.storage().temporary().remove(&key);
         } else if let Some(cached) = env.storage().temporary().get::<_, CachedToml>(&key) {
@@ -4092,7 +4758,11 @@ impl AnchorKitContract {
         Ok(toml.fiat_currencies)
     }
 
-    pub fn get_anchor_asset_info(env: Env, anchor: Address, asset_code: String) -> Result<AssetInfo, ErrorCode> {
+    pub fn get_anchor_asset_info(
+        env: Env,
+        anchor: Address,
+        asset_code: String,
+    ) -> Result<AssetInfo, ErrorCode> {
         let toml = Self::get_anchor_toml(env.clone(), anchor)?;
         for asset in toml.currencies.iter() {
             if asset.code == asset_code {
@@ -4102,7 +4772,11 @@ impl AnchorKitContract {
         Err(ErrorCode::ValidationError)
     }
 
-    pub fn get_anchor_deposit_limits(env: Env, anchor: Address, asset_code: String) -> Result<(u64, u64), ErrorCode> {
+    pub fn get_anchor_deposit_limits(
+        env: Env,
+        anchor: Address,
+        asset_code: String,
+    ) -> Result<(u64, u64), ErrorCode> {
         let key = StorageKey::TomlCache(anchor.clone());
         if !env.storage().temporary().has(&key) {
             return Err(ErrorCode::CacheNotFound);
@@ -4111,7 +4785,11 @@ impl AnchorKitContract {
         Ok((asset.deposit_min_amount, asset.deposit_max_amount))
     }
 
-    pub fn get_anchor_withdrawal_limits(env: Env, anchor: Address, asset_code: String) -> Result<(u64, u64), ErrorCode> {
+    pub fn get_anchor_withdrawal_limits(
+        env: Env,
+        anchor: Address,
+        asset_code: String,
+    ) -> Result<(u64, u64), ErrorCode> {
         let key = StorageKey::TomlCache(anchor.clone());
         if !env.storage().temporary().has(&key) {
             return Err(ErrorCode::CacheNotFound);
@@ -4120,7 +4798,11 @@ impl AnchorKitContract {
         Ok((asset.withdrawal_min_amount, asset.withdrawal_max_amount))
     }
 
-    pub fn get_anchor_deposit_fees(env: Env, anchor: Address, asset_code: String) -> Result<(u64, u32), ErrorCode> {
+    pub fn get_anchor_deposit_fees(
+        env: Env,
+        anchor: Address,
+        asset_code: String,
+    ) -> Result<(u64, u32), ErrorCode> {
         let key = StorageKey::TomlCache(anchor.clone());
         if !env.storage().temporary().has(&key) {
             return Err(ErrorCode::CacheNotFound);
@@ -4129,7 +4811,11 @@ impl AnchorKitContract {
         Ok((asset.deposit_fee_fixed, asset.deposit_fee_percent))
     }
 
-    pub fn get_anchor_withdrawal_fees(env: Env, anchor: Address, asset_code: String) -> Result<(u64, u32), ErrorCode> {
+    pub fn get_anchor_withdrawal_fees(
+        env: Env,
+        anchor: Address,
+        asset_code: String,
+    ) -> Result<(u64, u32), ErrorCode> {
         let key = StorageKey::TomlCache(anchor.clone());
         if !env.storage().temporary().has(&key) {
             return Err(ErrorCode::CacheNotFound);
@@ -4254,22 +4940,26 @@ impl AnchorKitContract {
                 panic_with_error!(env, ErrorCode::SchemaNotFound);
             }
             // Keep regularly used registry entries alive.
-            env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+        }
+    }
+
+    /// Validate that `payload_hash` is exactly 32 bytes (fixed-length assumed downstream).
+    fn validate_payload_hash(env: &Env, payload_hash: &Bytes) {
+        if payload_hash.len() != 32 {
+            panic_with_error!(env, ErrorCode::ValidationError);
         }
     }
 
     /// Validate the metadata supplied to `register_attestation_schema`.
-    fn validate_schema_registration(
-        env: &Env,
-        name: &String,
-        version: &String,
-        uri: &String,
-    ) {
-        if name.len() == 0
+    fn validate_schema_registration(env: &Env, name: &String, version: &String, uri: &String) {
+        if name.is_empty()
             || name.len() > MAX_SCHEMA_NAME_LEN
-            || version.len() == 0
+            || version.is_empty()
             || version.len() > MAX_SCHEMA_VERSION_LEN
-            || uri.len() == 0
+            || uri.is_empty()
             || uri.len() > MAX_SCHEMA_URI_LEN
         {
             panic_with_error!(env, ErrorCode::ValidationError);
@@ -4335,9 +5025,16 @@ impl AnchorKitContract {
         if env.storage().persistent().has(&revoked_key) {
             let revoked_before_key = StorageKey::AttestorRevokedBefore(attestor.clone());
             if !env.storage().persistent().has(&revoked_before_key) {
-                let next_attestation_id: u64 = env.storage().instance().get(&key_counter(env)).unwrap_or(0);
-                env.storage().persistent().set(&revoked_before_key, &next_attestation_id);
-                env.storage().persistent().extend_ttl(&revoked_before_key, PERSISTENT_TTL, PERSISTENT_TTL);
+                let next_attestation_id: u64 =
+                    env.storage().instance().get(&key_counter(env)).unwrap_or(0);
+                env.storage()
+                    .persistent()
+                    .set(&revoked_before_key, &next_attestation_id);
+                env.storage().persistent().extend_ttl(
+                    &revoked_before_key,
+                    PERSISTENT_TTL,
+                    PERSISTENT_TTL,
+                );
             }
             env.storage().persistent().remove(&revoked_key);
         }
@@ -4345,13 +5042,20 @@ impl AnchorKitContract {
 
     fn is_attestation_issuer_revoked(env: &Env, attestation: &Attestation) -> bool {
         let revoked_before_key = StorageKey::AttestorRevokedBefore(attestation.issuer.clone());
-        let revoked_before = env.storage()
+        let revoked_before = env
+            .storage()
             .persistent()
             .get::<_, u64>(&revoked_before_key);
         if revoked_before.is_some() {
-            env.storage().persistent().extend_ttl(&revoked_before_key, PERSISTENT_TTL, PERSISTENT_TTL);
+            env.storage().persistent().extend_ttl(
+                &revoked_before_key,
+                PERSISTENT_TTL,
+                PERSISTENT_TTL,
+            );
         }
-        env.storage().persistent().has(&StorageKey::AttestorRevoked(attestation.issuer.clone()))
+        env.storage()
+            .persistent()
+            .has(&StorageKey::AttestorRevoked(attestation.issuer.clone()))
             || revoked_before
                 .map(|revoked_before| attestation.id < revoked_before)
                 .unwrap_or(false)
@@ -4397,10 +5101,17 @@ impl AnchorKitContract {
         let now = env.ledger().timestamp();
         if now >= session.expires_at {
             // Publish the event on the error path so it's observable before panic
-            env.events().publish(
-                (symbol_short!("session"), symbol_short!("expired"), session_id),
-                SessionExpired { session_id, expired_at: now },
-            );
+            env.events().publish_event(&crate::events::AnchorEvent::new(
+                (
+                    symbol_short!("session"),
+                    symbol_short!("expired"),
+                    session_id,
+                ),
+                SessionExpired {
+                    session_id,
+                    expired_at: now,
+                },
+            ));
             return Err(ErrorCode::SessionExpired);
         }
         Ok(())
@@ -4452,13 +5163,23 @@ impl AnchorKitContract {
         };
         let key = StorageKey::Attest(id);
         env.storage().persistent().set(&key, &attestation);
-        env.storage().persistent().extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         // Per-attestor count
         let attestor_count_key = StorageKey::PerAttestorCount(issuer);
-        let attestor_count: u64 = env.storage().persistent().get(&attestor_count_key).unwrap_or(0);
-        env.storage().persistent().set(&attestor_count_key, &(attestor_count + 1));
-        env.storage().persistent().extend_ttl(&attestor_count_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        let attestor_count: u64 = env
+            .storage()
+            .persistent()
+            .get(&attestor_count_key)
+            .unwrap_or(0);
+        env.storage()
+            .persistent()
+            .set(&attestor_count_key, &(attestor_count + 1));
+        env.storage()
+            .persistent()
+            .extend_ttl(&attestor_count_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         // Subject-specific index for pagination support (#215)
         // Store only the ID to save storage space (O(1) extra space)
@@ -4467,7 +5188,9 @@ impl AnchorKitContract {
 
         let subj_att_key = StorageKey::SubjectAttestation(subject.clone(), count);
         env.storage().persistent().set(&subj_att_key, &id);
-        env.storage().persistent().extend_ttl(&subj_att_key, PERSISTENT_TTL, PERSISTENT_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&subj_att_key, PERSISTENT_TTL, PERSISTENT_TTL);
 
         env.storage().persistent().set(&count_key, &(count + 1));
 
@@ -4489,7 +5212,14 @@ impl AnchorKitContract {
             .extend_ttl(&count_key, PERSISTENT_TTL, PERSISTENT_TTL);
     }
 
-    fn store_span(env: &Env, request_id: &RequestId, operation: String, actor: Address, now: u64, status: String) {
+    fn store_span(
+        env: &Env,
+        request_id: &RequestId,
+        operation: String,
+        actor: Address,
+        now: u64,
+        status: String,
+    ) {
         let span = TracingSpan {
             request_id: request_id.clone(),
             operation,
@@ -4500,7 +5230,9 @@ impl AnchorKitContract {
         };
         let key = StorageKey::Span(request_id.id.clone());
         env.storage().temporary().set(&key, &span);
-        env.storage().temporary().extend_ttl(&key, SPAN_TTL, SPAN_TTL);
+        env.storage()
+            .temporary()
+            .extend_ttl(&key, SPAN_TTL, SPAN_TTL);
     }
 
     /// Verifies that the attestation signature is valid for the given payload hash
@@ -4535,6 +5267,11 @@ impl AnchorKitContract {
         signature: &Bytes,
     ) {
         use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+
+        // The signed message binds contract, network, issuer, subject and
+        // timestamp as well as the payload hash (see `attestation_signing_digest`).
+        let digest = attestation_signing_digest(env, issuer, subject, timestamp, payload_hash);
+        let digest_bytes = Bytes::from_array(env, &digest);
 
         // A rotated-out key is only accepted while its overlap window is open.
         Self::prune_expired_attestation_key(env, issuer);
@@ -4609,6 +5346,7 @@ impl AnchorKitContract {
         config: crate::rate_limiter::RateLimitConfig,
     ) -> Result<(), ErrorCode> {
         Self::require_not_paused(&env);
+        let admin = Self::get_admin(env.clone());
         admin.require_auth();
         let contract_admin = Self::get_admin(env.clone());
         if admin != contract_admin {
@@ -4617,10 +5355,10 @@ impl AnchorKitContract {
         crate::rate_limiter::RateLimiter::update_config(&env, &admin, config, None)?;
         // #1361: emit governance event.
         let now = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("rllcfg")),
             RateLimitConfigUpdated { timestamp: now },
-        );
+        ));
         Ok(())
     }
 
@@ -4632,6 +5370,7 @@ impl AnchorKitContract {
         config: crate::rate_limiter::RateLimitConfig,
     ) -> Result<(), ErrorCode> {
         Self::require_not_paused(&env);
+        let admin = Self::get_admin(env.clone());
         admin.require_auth();
         let contract_admin = Self::get_admin(env.clone());
         if admin != contract_admin {
@@ -4640,19 +5379,19 @@ impl AnchorKitContract {
         crate::rate_limiter::RateLimiter::update_config(&env, &admin, config, Some(&attestor))?;
         // #1361: emit governance event.
         let now = env.ledger().timestamp();
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("arllmt")),
-            AttestorRateLimitSet { attestor, timestamp: now },
-        );
+            AttestorRateLimitSet {
+                attestor,
+                timestamp: now,
+            },
+        ));
         Ok(())
     }
 
     /// Reset the rate limit for a specified attestor.
     /// Admin-only. Clears submission_count and window_start_ledger; preserves total_requests.
-    pub fn reset_attestor_rate_limit(
-        env: Env,
-        attestor: Address,
-    ) -> Result<(), ErrorCode> {
+    pub fn reset_attestor_rate_limit(env: Env, attestor: Address) -> Result<(), ErrorCode> {
         Self::require_not_paused(&env);
         Self::require_admin(&env);
         let admin = Self::get_admin(env.clone());
@@ -4674,13 +5413,11 @@ impl AnchorKitContract {
             require_encryption,
             last_rotated: now,
         };
-        let policy_key = StorageKey::CredentialPolicy(attestor);
-        env.storage().persistent().set(&policy_key, &policy);
         env.storage()
             .persistent()
             .set(&StorageKey::CredentialPolicy(attestor.clone()), &policy);
         // #1361: emit governance event.
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("credpol")),
             CredentialPolicySet {
                 attestor,
@@ -4688,7 +5425,7 @@ impl AnchorKitContract {
                 require_encryption,
                 timestamp: now,
             },
-        );
+        ));
     }
 
     /// Get the credential policy for an attestor.
@@ -4720,13 +5457,11 @@ impl AnchorKitContract {
             expires_at,
             updated_at: now,
         };
-        let cred_key = StorageKey::StoredCredential(attestor);
-        env.storage().persistent().set(&cred_key, &cred);
         env.storage()
             .persistent()
             .set(&StorageKey::StoredCredential(attestor.clone()), &cred);
         // #1361: emit governance event.
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("credstr")),
             CredentialStored {
                 attestor,
@@ -4734,7 +5469,7 @@ impl AnchorKitContract {
                 expires_at,
                 timestamp: now,
             },
-        );
+        ));
     }
 
     /// Check whether an attestor's credential needs rotation according to its policy or expiration.
@@ -4791,14 +5526,12 @@ impl AnchorKitContract {
             .get::<_, CredentialPolicy>(&StorageKey::CredentialPolicy(attestor.clone()))
         {
             policy.last_rotated = now;
-            let policy_key = StorageKey::CredentialPolicy(attestor);
-            env.storage().persistent().set(&policy_key, &policy);
             env.storage()
                 .persistent()
                 .set(&StorageKey::CredentialPolicy(attestor.clone()), &policy);
         }
         // #1361: emit governance event.
-        env.events().publish(
+        env.events().publish_event(&crate::events::AnchorEvent::new(
             (symbol_short!("admin"), symbol_short!("credrot")),
             CredentialRotated {
                 attestor,
@@ -4806,7 +5539,67 @@ impl AnchorKitContract {
                 expires_at,
                 timestamp: now,
             },
-        );
+        ));
+    }
+}
+
+impl AnchorKitContract {
+    /// Rejects unknown or repeated service codes. Shared by `configure_services`
+    /// and `cache_capabilities` (#1432).
+    fn validate_service_codes(env: &Env, codes: &Vec<u32>) -> Result<(), ErrorCode> {
+        if codes.is_empty() {
+            return Err(ErrorCode::InvalidServiceType);
+        }
+        let mut seen = Vec::new(env);
+        for s in codes.iter() {
+            if s != SERVICE_DEPOSITS
+                && s != SERVICE_WITHDRAWALS
+                && s != SERVICE_QUOTES
+                && s != SERVICE_KYC
+                && s != SERVICE_EXCHANGE_QUOTES
+            {
+                return Err(ErrorCode::InvalidServiceType);
+            }
+            if seen.contains(s) {
+                return Err(ErrorCode::InvalidServiceType);
+            }
+            seen.push_back(s);
+        }
+        Ok(())
+    }
+
+    /// One-time migration helper (admin-only): copy the issuer's existing SEP-10
+    /// verifying keys into its attestation key set. Keys already present are skipped.
+    /// The SEP-10 keys are left in place.
+    ///
+    /// Kept out of the `#[contractimpl]` block: it is an internal helper, and as an
+    /// exported contract function its name exceeded Soroban's 32-character limit.
+    pub fn migrate_sep10_keys_to_attestation_keys(env: Env, issuer: Address) {
+        Self::require_admin(&env);
+        let sep10_keys: Vec<Bytes> = env
+            .storage()
+            .persistent()
+            .get(&StorageKey::Sep10Key(issuer.clone()))
+            .unwrap_or_else(|| Vec::new(&env));
+        let storage_key = StorageKey::AttestationKey(issuer);
+        let mut keys: Vec<Bytes> = env
+            .storage()
+            .persistent()
+            .get(&storage_key)
+            .unwrap_or_else(|| Vec::new(&env));
+        for k in sep10_keys.iter() {
+            if keys.contains(&k) {
+                continue;
+            }
+            if keys.len() >= sep10_jwt::MAX_VERIFYING_KEYS {
+                panic_with_error!(&env, ErrorCode::ValidationError);
+            }
+            keys.push_back(k);
+        }
+        env.storage().persistent().set(&storage_key, &keys);
+        env.storage()
+            .persistent()
+            .extend_ttl(&storage_key, PERSISTENT_TTL, PERSISTENT_TTL);
     }
 }
 
@@ -4831,6 +5624,10 @@ pub fn get_attestation_count(env: Env) -> u64 {
 }
 
 /// Number of non-revoked attestations recorded for `subject`.
+///
+/// Public SDK API wrapper; called only via the generated contract client,
+/// so the free-function form itself is not referenced internally.
+#[allow(dead_code)]
 pub fn get_subject_attestation_count(env: Env, subject: Address) -> u64 {
     AnchorKitContract::get_subject_attestation_count(env, subject)
 }
@@ -4866,7 +5663,10 @@ pub fn attestation_signing_digest(
     use soroban_sdk::xdr::ToXdr;
 
     let mut msg = Bytes::from_slice(env, ATTESTATION_SIGNING_DOMAIN);
-    msg.append(&Bytes::from_array(env, &env.ledger().network_id().to_array()));
+    msg.append(&Bytes::from_array(
+        env,
+        &env.ledger().network_id().to_array(),
+    ));
     msg.append(&env.current_contract_address().to_xdr(env));
     msg.append(&issuer.clone().to_xdr(env));
     msg.append(&subject.clone().to_xdr(env));

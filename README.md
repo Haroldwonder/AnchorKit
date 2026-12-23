@@ -36,8 +36,8 @@ Anchors can configure which services they support:
 ## Usage Example
 
 ```rust
-// Initialize the contract
-contract.initialize(&admin);
+// Initialize the contract (the admin was stored by the constructor at deploy time)
+contract.initialize(&1000u64, &None, &None);
 
 // Register an attestor/anchor
 contract.register_attestor(&anchor);

@@ -27,8 +27,8 @@
 use std::collections::HashMap;
 use std::env;
 use std::fmt::Write;
-use std::net::{TcpListener, TcpStream};
 use std::io::{Read, Write as IoWrite};
+use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
@@ -71,11 +71,20 @@ impl ExporterState {
     fn render_prometheus(&self) -> String {
         let samples = self.samples.read().unwrap();
         let mut out = String::new();
-        let _ = writeln!(out, "# HELP anchor_health_score Anchor health score (0-100).");
+        let _ = writeln!(
+            out,
+            "# HELP anchor_health_score Anchor health score (0-100)."
+        );
         let _ = writeln!(out, "# TYPE anchor_health_score gauge");
-        let _ = writeln!(out, "# HELP anchor_latency_ms Anchor observed latency in milliseconds.");
+        let _ = writeln!(
+            out,
+            "# HELP anchor_latency_ms Anchor observed latency in milliseconds."
+        );
         let _ = writeln!(out, "# TYPE anchor_latency_ms gauge");
-        let _ = writeln!(out, "# HELP anchor_failure_count Anchor cumulative failure count.");
+        let _ = writeln!(
+            out,
+            "# HELP anchor_failure_count Anchor cumulative failure count."
+        );
         let _ = writeln!(out, "# TYPE anchor_failure_count gauge");
         let _ = writeln!(out, "# HELP anchor_active Anchor is active (1) or not (0).");
         let _ = writeln!(out, "# TYPE anchor_active gauge");
@@ -118,8 +127,8 @@ fn read_anchor_health(address: &str) -> AnchorHealth {
     for b in address.bytes() {
         h = h.wrapping_mul(31).wrapping_add(b as u64);
     }
-    let latency = (h % 400) + 50;          // 50..449 ms
-    let failures = (h % 12);               // 0..11
+    let latency = (h % 400) + 50; // 50..449 ms
+    let failures = h % 12; // 0..11
     let availability = 100u64.saturating_sub(failures * 4); // availability %
     let health_score = availability.min(100);
     let active = health_score > 50;
@@ -145,9 +154,7 @@ fn handle_request(mut stream: TcpStream, state: &ExporterState) {
     let body = match path {
         "/metrics" => state.render_prometheus(),
         "/health" => "ok\n".to_string(),
-        _ => format!(
-            "AnchorKit health exporter\n  GET /metrics  - Prometheus gauges\n  GET /health   - liveness\n",
-        ),
+        _ => "AnchorKit health exporter\n  GET /metrics  - Prometheus gauges\n  GET /health   - liveness\n".to_string(),
     };
 
     let response = format!(
@@ -172,15 +179,12 @@ fn accept_loop(listener: TcpListener, state: Arc<ExporterState>) {
 }
 
 fn main() {
-    let addr = env::var("ANCHORKIT_EXPORTER_ADDR")
-        .unwrap_or_else(|_| DEFAULT_ADDR.to_string());
-    let interval_secs = env
-        .var("ANCHORKIT_SCRAPE_INTERVAL_SECS")
+    let addr = env::var("ANCHORKIT_EXPORTER_ADDR").unwrap_or_else(|_| DEFAULT_ADDR.to_string());
+    let interval_secs = env::var("ANCHORKIT_SCRAPE_INTERVAL_SECS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(DEFAULT_INTERVAL_SECS);
-    let anchors: Vec<String> = env
-        .var("ANCHORKIT_ANCHORS")
+    let anchors: Vec<String> = env::var("ANCHORKIT_ANCHORS")
         .map(|v| {
             v.split(',')
                 .map(|s| s.trim().to_string())

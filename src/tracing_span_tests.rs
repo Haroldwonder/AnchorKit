@@ -1,6 +1,4 @@
-#![cfg(test)]
-
-mod tracing_span_tests {
+mod tests {
     use soroban_sdk::{
         testutils::{Address as _, Ledger, LedgerInfo},
         Address, Bytes, Env, String,
@@ -31,7 +29,7 @@ mod tracing_span_tests {
         let env = make_env();
         env.ledger().set(LedgerInfo {
             timestamp: 1_000,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -39,13 +37,13 @@ mod tracing_span_tests {
             min_temp_entry_ttl: 16,
             max_entry_ttl: 6312000,
         });
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
         let attestor = Address::generate(&env);
 
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
         let req_id = client.generate_request_id();
         let sk = SigningKey::generate(&mut OsRng);
         register_attestor_with_sep10(&env, &client, &attestor, &attestor, &sk);
@@ -59,7 +57,7 @@ mod tracing_span_tests {
         let env = make_env();
         env.ledger().set(LedgerInfo {
             timestamp: 1_000,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -67,14 +65,14 @@ mod tracing_span_tests {
             min_temp_entry_ttl: 16,
             max_entry_ttl: 6312000,
         });
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
         let attestor = Address::generate(&env);
         let subject = Address::generate(&env);
 
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
         let sk = SigningKey::generate(&mut OsRng);
         register_attestor_with_sep10(&env, &client, &attestor, &attestor, &sk);
 
@@ -86,7 +84,15 @@ mod tracing_span_tests {
             &subject,
             &env.ledger().timestamp(),
             &p,
-            &sign_payload(&env, &sk, &p),
+            &sign_attestation(
+                &env,
+                &sk,
+                &contract_id,
+                &attestor,
+                &subject,
+                env.ledger().timestamp(),
+                &p,
+            ),
             &None,
         );
 
@@ -100,7 +106,7 @@ mod tracing_span_tests {
         let env = make_env();
         env.ledger().set(LedgerInfo {
             timestamp: 1000,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -108,20 +114,28 @@ mod tracing_span_tests {
             min_temp_entry_ttl: 16,
             max_entry_ttl: 6312000,
         });
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
         let attestor = Address::generate(&env);
         let subject = Address::generate(&env);
 
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
         let sk = SigningKey::generate(&mut OsRng);
         register_attestor_with_sep10(&env, &client, &attestor, &attestor, &sk);
 
         let req_id = client.generate_request_id();
         let p = payload(&env, 0x01);
-        client.submit_with_request_id(&req_id, &attestor, &subject, &1000u64, &p, &sign_payload(&env, &sk, &p), &None);
+        client.submit_with_request_id(
+            &req_id,
+            &attestor,
+            &subject,
+            &1000u64,
+            &p,
+            &sign_attestation(&env, &sk, &contract_id, &attestor, &subject, 1000u64, &p),
+            &None,
+        );
 
         let span = client.get_tracing_span(&req_id.id).unwrap();
         assert_eq!(span.operation, String::from_str(&env, "submit_attestation"));
@@ -136,7 +150,7 @@ mod tracing_span_tests {
         let env = make_env();
         env.ledger().set(LedgerInfo {
             timestamp: 1_000,
-            protocol_version: 21,
+            protocol_version: 26,
             sequence_number: 0,
             network_id: Default::default(),
             base_reserve: 0,
@@ -144,14 +158,14 @@ mod tracing_span_tests {
             min_temp_entry_ttl: 16,
             max_entry_ttl: 6312000,
         });
-        let contract_id = env.register_contract(None, AnchorKitContract);
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
         let client = AnchorKitContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
         let attestor = Address::generate(&env);
         let subject = Address::generate(&env);
 
-        client.initialize(&admin, &100_u64, &None, &None);
+        client.initialize(&100_u64, &None, &None);
         let sk = SigningKey::generate(&mut OsRng);
         register_attestor_with_sep10(&env, &client, &attestor, &attestor, &sk);
 
@@ -163,7 +177,15 @@ mod tracing_span_tests {
             &subject,
             &env.ledger().timestamp(),
             &p,
-            &sign_payload(&env, &sk, &p),
+            &sign_attestation(
+                &env,
+                &sk,
+                &contract_id,
+                &attestor,
+                &subject,
+                env.ledger().timestamp(),
+                &p,
+            ),
             &None,
         );
 

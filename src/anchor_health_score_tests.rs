@@ -1,25 +1,26 @@
-#![cfg(test)]
-
 use crate::contract::{AnchorKitContract, AnchorKitContractClient};
 use crate::types::AnchorMetadata;
-use soroban_sdk::{testutils::{Address as _, Ledger}, Address, Env};
+use soroban_sdk::{
+    testutils::{Address as _, Ledger},
+    Address, Env,
+};
 
 /// Helper to create a test environment with initialized contract
 /// Helper to create a test environment with initialized contract
 fn setup_test_env() -> (Env, AnchorKitContractClient<'static>, Address, Address) {
     let env = Env::default();
     env.mock_all_auths();
-    let contract_id = env.register_contract(None, AnchorKitContract);
-    let client = AnchorKitContractClient::new(&env, &contract_id);
     let admin = Address::generate(&env);
     let anchor = Address::generate(&env);
-    client.initialize(&admin, &100_u64, &None, &None);
+    let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+    let client = AnchorKitContractClient::new(&env, &contract_id);
+    client.initialize(&100_u64, &None, &None);
     (env, client, admin, anchor)
 }
 
 /// Helper to create metadata with specific values
 fn create_metadata(
-    env: &Env,
+    _env: &Env,
     anchor: &Address,
     uptime: u32,
     reputation: u32,
@@ -46,7 +47,7 @@ fn test_perfect_health_score() {
     client.cache_metadata(&anchor, &metadata, &3600);
 
     let score = client.get_anchor_health_score(&anchor);
-    
+
     // Expected: (40 * 100 + 35 * 100 + 25 * 100) / 100 = 100
     assert_eq!(score, 100);
 }
@@ -60,7 +61,7 @@ fn test_good_health_score() {
     client.cache_metadata(&anchor, &metadata, &3600);
 
     let score = client.get_anchor_health_score(&anchor);
-    
+
     // Expected: (40 * 95 + 35 * 85 + 25 * 80) / 100 = 87.75 → 87
     assert_eq!(score, 87);
 }
@@ -74,7 +75,7 @@ fn test_acceptable_health_score() {
     client.cache_metadata(&anchor, &metadata, &3600);
 
     let score = client.get_anchor_health_score(&anchor);
-    
+
     // Expected: (40 * 80 + 35 * 70 + 25 * 60) / 100 = 71.5 → 71
     assert_eq!(score, 71);
 }
@@ -88,7 +89,7 @@ fn test_poor_health_score() {
     client.cache_metadata(&anchor, &metadata, &3600);
 
     let score = client.get_anchor_health_score(&anchor);
-    
+
     // Expected: (40 * 50 + 35 * 40 + 25 * 40) / 100 = 44
     assert_eq!(score, 44);
 }
@@ -102,7 +103,7 @@ fn test_very_poor_health_score() {
     client.cache_metadata(&anchor, &metadata, &3600);
 
     let score = client.get_anchor_health_score(&anchor);
-    
+
     // Expected: (40 * 20 + 35 * 10 + 25 * 20) / 100 = 16.5 → 16
     assert_eq!(score, 16);
 }
@@ -174,7 +175,7 @@ fn test_zero_values() {
     client.cache_metadata(&anchor, &metadata, &3600);
 
     let score = client.get_anchor_health_score(&anchor);
-    
+
     // Expected: (40 * 0 + 35 * 0 + 25 * 20) / 100 = 5
     assert_eq!(score, 5);
 }
@@ -203,11 +204,11 @@ fn test_multiple_anchors() {
     // Verify scores are different and in expected order
     assert!(score1 > score2);
     assert!(score2 > score3);
-    
+
     // Verify approximate values
     assert!(score1 >= 90); // Excellent anchor
-    assert!(score2 >= 60 && score2 <= 75); // Acceptable anchor
-    assert!(score3 >= 30 && score3 <= 45); // Poor anchor
+    assert!((60..=75).contains(&score2)); // Acceptable anchor
+    assert!((30..=45).contains(&score3)); // Poor anchor
 }
 
 #[test]
@@ -219,7 +220,7 @@ fn test_edge_case_max_values() {
     client.cache_metadata(&anchor, &metadata, &3600);
 
     let score = client.get_anchor_health_score(&anchor);
-    
+
     // Should be capped at 100
     assert_eq!(score, 100);
 }
@@ -240,14 +241,17 @@ fn test_realistic_scenarios() {
     let metadata = create_metadata(&env, &anchor_new, 9500, 3000, 200);
     client.cache_metadata(&anchor_new, &metadata, &3600);
     let score = client.get_anchor_health_score(&anchor_new);
-    assert!(score >= 65 && score <= 75, "New anchor should score 65-75");
+    assert!((65..=75).contains(&score), "New anchor should score 65-75");
 
     // Scenario 3: Struggling anchor with issues
     let anchor_struggling = Address::generate(&env);
     let metadata = create_metadata(&env, &anchor_struggling, 6000, 5000, 3000);
     client.cache_metadata(&anchor_struggling, &metadata, &3600);
     let score = client.get_anchor_health_score(&anchor_struggling);
-    assert!(score >= 40 && score <= 55, "Struggling anchor should score 40-55");
+    assert!(
+        (40..=55).contains(&score),
+        "Struggling anchor should score 40-55"
+    );
 }
 
 // ---------------------------------------------------------------------------

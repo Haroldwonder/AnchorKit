@@ -1,15 +1,15 @@
-#![cfg(test)]
-
-mod capability_detection_tests {
-    use soroban_sdk::{testutils::Address as _, Address, Env, Vec};
+mod tests {
     use ed25519_dalek::SigningKey;
     use rand::rngs::OsRng;
+    use soroban_sdk::{testutils::Address as _, Address, Env, String, Vec};
 
     use crate::contract::{
-        AnchorKitContract, AnchorKitContractClient, ServiceType,
-        SERVICE_DEPOSITS, SERVICE_WITHDRAWALS, SERVICE_QUOTES, SERVICE_KYC, SERVICE_EXCHANGE_QUOTES,
+        AnchorKitContract, AnchorKitContractClient, SERVICE_DEPOSITS, SERVICE_KYC, SERVICE_QUOTES,
+        SERVICE_WITHDRAWALS,
     };
+    use crate::errors::ErrorCode;
     use crate::sep10_test_util::register_attestor_with_sep10;
+    use crate::types::ServiceType;
 
     fn make_env() -> Env {
         let env = Env::default();
@@ -17,11 +17,11 @@ mod capability_detection_tests {
         env
     }
 
-    fn setup(env: &Env) -> (AnchorKitContractClient, Address) {
-        let contract_id = env.register_contract(None, AnchorKitContract);
-        let client = AnchorKitContractClient::new(env, &contract_id);
+    fn setup<'a>(env: &'a Env) -> (AnchorKitContractClient<'a>, Address) {
         let admin = Address::generate(env);
-        client.initialize(&admin, &100_u64, &None, &None);
+        let contract_id = env.register(AnchorKitContract, (admin.clone(),));
+        let client = AnchorKitContractClient::new(env, &contract_id);
+        client.initialize(&100_u64, &None, &None);
         (client, admin)
     }
 
@@ -83,7 +83,15 @@ mod capability_detection_tests {
 
         client.configure_services(
             &anchor,
-            &services(&env, &[SERVICE_DEPOSITS, SERVICE_WITHDRAWALS, SERVICE_QUOTES, SERVICE_KYC]),
+            &services(
+                &env,
+                &[
+                    SERVICE_DEPOSITS,
+                    SERVICE_WITHDRAWALS,
+                    SERVICE_QUOTES,
+                    SERVICE_KYC,
+                ],
+            ),
         );
 
         assert!(client.supports_service(&anchor, &SERVICE_DEPOSITS));
@@ -102,7 +110,10 @@ mod capability_detection_tests {
         assert!(client.supports_service(&anchor, &SERVICE_DEPOSITS));
         assert!(!client.supports_service(&anchor, &SERVICE_WITHDRAWALS));
 
-        client.configure_services(&anchor, &services(&env, &[SERVICE_DEPOSITS, SERVICE_WITHDRAWALS]));
+        client.configure_services(
+            &anchor,
+            &services(&env, &[SERVICE_DEPOSITS, SERVICE_WITHDRAWALS]),
+        );
         assert!(client.supports_service(&anchor, &SERVICE_DEPOSITS));
         assert!(client.supports_service(&anchor, &SERVICE_WITHDRAWALS));
     }
@@ -122,7 +133,10 @@ mod capability_detection_tests {
         let env = make_env();
         let (client, admin) = setup(&env);
         let anchor = register(&env, &client, &admin);
-        client.configure_services(&anchor, &services(&env, &[SERVICE_DEPOSITS, SERVICE_DEPOSITS]));
+        client.configure_services(
+            &anchor,
+            &services(&env, &[SERVICE_DEPOSITS, SERVICE_DEPOSITS]),
+        );
     }
 
     #[test]
@@ -149,15 +163,20 @@ mod capability_detection_tests {
         let (client, admin) = setup(&env);
         let anchor = register(&env, &client, &admin);
 
-        let caps = services(&env, &[SERVICE_DEPOSITS, SERVICE_WITHDRAWALS, SERVICE_QUOTES]);
-        let res = client.try_cache_capabilities(&anchor, &caps);
+        let caps = services(
+            &env,
+            &[SERVICE_DEPOSITS, SERVICE_WITHDRAWALS, SERVICE_QUOTES],
+        );
+        let toml_url =
+            String::from_str(&env, "https://anchor.example.com/.well-known/stellar.toml");
+        let res = client.try_cache_capabilities(&anchor, &toml_url, &caps, &3600_u64);
         assert!(res.is_ok());
 
         let stored = client.get_cached_capabilities(&anchor);
-        assert_eq!(stored.len(), 3);
-        assert_eq!(stored.get(0).unwrap(), SERVICE_DEPOSITS);
-        assert_eq!(stored.get(1).unwrap(), SERVICE_WITHDRAWALS);
-        assert_eq!(stored.get(2).unwrap(), SERVICE_QUOTES);
+        assert_eq!(stored.capabilities.len(), 3);
+        assert_eq!(stored.capabilities.get(0).unwrap(), SERVICE_DEPOSITS);
+        assert_eq!(stored.capabilities.get(1).unwrap(), SERVICE_WITHDRAWALS);
+        assert_eq!(stored.capabilities.get(2).unwrap(), SERVICE_QUOTES);
     }
 
     #[test]
@@ -167,8 +186,10 @@ mod capability_detection_tests {
         let anchor = register(&env, &client, &admin);
 
         let caps = services(&env, &[SERVICE_DEPOSITS, 99u32]);
-        let res = client.try_cache_capabilities(&anchor, &caps);
-        assert_eq!(res, Err(Ok(Error::InvalidServiceType)));
+        let toml_url =
+            String::from_str(&env, "https://anchor.example.com/.well-known/stellar.toml");
+        let res = client.try_cache_capabilities(&anchor, &toml_url, &caps, &3600_u64);
+        assert_eq!(res, Err(Ok(ErrorCode::InvalidServiceType.into())));
     }
 
     #[test]
@@ -178,8 +199,10 @@ mod capability_detection_tests {
         let anchor = register(&env, &client, &admin);
 
         let caps = services(&env, &[SERVICE_DEPOSITS, SERVICE_DEPOSITS]);
-        let res = client.try_cache_capabilities(&anchor, &caps);
-        assert_eq!(res, Err(Ok(Error::InvalidServiceType)));
+        let toml_url =
+            String::from_str(&env, "https://anchor.example.com/.well-known/stellar.toml");
+        let res = client.try_cache_capabilities(&anchor, &toml_url, &caps, &3600_u64);
+        assert_eq!(res, Err(Ok(ErrorCode::InvalidServiceType.into())));
     }
 
     #[test]
@@ -189,7 +212,9 @@ mod capability_detection_tests {
         let anchor = register(&env, &client, &admin);
 
         let caps = services(&env, &[]);
-        let res = client.try_cache_capabilities(&anchor, &caps);
-        assert_eq!(res, Err(Ok(Error::InvalidServiceType)));
+        let toml_url =
+            String::from_str(&env, "https://anchor.example.com/.well-known/stellar.toml");
+        let res = client.try_cache_capabilities(&anchor, &toml_url, &caps, &3600_u64);
+        assert_eq!(res, Err(Ok(ErrorCode::InvalidServiceType.into())));
     }
 }

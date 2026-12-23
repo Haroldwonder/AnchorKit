@@ -30,11 +30,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dead second CLI in `src/cli.rs`, `src/cli/` and `src/main.rs`; `src/bin/anchorkit/` is the only `anchorkit` binary (#1657, #1658)
 
 ### Fixed
+- `AnchorKitError::transport_timeout()` now maps to `ErrorCode::TransportTimeout` instead of the unrelated `RateLimitExceeded`.
 - `get_anchor_health_score` no longer panics with `ValidationError` when the score is below the configured minimum; it now returns the score unconditionally. Use the new `is_anchor_healthy(anchor) -> bool` for the threshold check.
 - `useAnchorHealth` only warns about invalid poll intervals outside production builds, and at most once per hook instance.
 
 ### Breaking Changes
-<!-- Breaking changes go here -->
+- `AnchorKitContract` now uses a deploy-time constructor `__constructor(env, admin)`; `initialize` no longer takes an admin and reads it from storage. `env.register_contract`/`initialize(&admin, ...)` call sites must migrate to `env.register(AnchorKitContract, (admin,))` + `initialize(max_audit_log_size, replay_window_seconds, clock_skew_seconds)`.
+- `ErrorCode::QuoteCancelled` moved from `131` to `132`; `EndpointFailure` now takes `131`, and `AnchorNotFound` (133) / `AttestorSuspended` (134) were added. Clients matching numeric codes must update.
 
 ### Changed
 - Updated README.md license section to reference LICENSE file
