@@ -30,6 +30,8 @@ fn decode_base64url_char(c: u8) -> Option<u8> {
 ///
 /// Padding characters (`=`) are stripped before decoding. This matches the behaviour
 /// of most JWT libraries, which omit padding entirely per RFC 7515 §2.
+/// Failure carries no context (stateless decoder), so `()` stays as the error type.
+#[allow(clippy::result_unit_err)]
 pub fn base64url_decode(input: &[u8]) -> Result<Vec<u8>, ()> {
     // Strip all trailing `=` so padded, unpadded, and over-padded inputs are equivalent.
     let input = {

@@ -1,0 +1,17 @@
+cargo:rerun-if-changed=build.rs
+cargo:rerun-if-changed=config_schema.json
+cargo:rerun-if-changed=scripts/validate_config_strict.py
+cargo:rerun-if-changed=src/validation.rs
+cargo:rerun-if-changed=Cargo.lock
+cargo:rerun-if-changed=configs/testnet-example.json
+cargo:rerun-if-changed=configs/testnet-example.toml
+cargo:rerun-if-changed=configs/fiat-on-off-ramp.json
+cargo:rerun-if-changed=configs/fiat-on-off-ramp.toml
+cargo:rerun-if-changed=configs/remittance-anchor.json
+cargo:rerun-if-changed=configs/remittance-anchor.toml
+cargo:rerun-if-changed=configs/stablecoin-issuer.json
+cargo:rerun-if-changed=configs/stablecoin-issuer.toml
+cargo:warning=Python modules (jsonschema, toml) not installed. Run: pip3 install jsonschema toml
+cargo:warning=Skipping compile-time config validation
+cargo:warning=✓ Schema consistency validated
+cargo:warning=✓ soroban-sdk 26.1.1 matches expected version

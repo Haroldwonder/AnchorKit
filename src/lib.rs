@@ -119,7 +119,9 @@ pub use retry::{is_retryable, retry_with_backoff, RetryConfig, RetryErrorCode};
 pub use deterministic_hash::{compute_payload_hash, verify_payload_hash};
 
 /// Stellar.toml / SEP-1 domain validation.
-pub use domain_validator::validate_anchor_domain;
+pub use domain_validator::{validate_anchor_domain, validate_anchor_domain_batch};
+
+pub use sep10_jwt::base64url_decode;
 
 #[cfg(feature = "std")]
 pub use sep12::{

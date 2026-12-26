@@ -29,7 +29,7 @@ fn has_nonzero_trailing_bits(input: &[u8]) -> bool {
 
 fuzz_target!(|input: &[u8]| {
     for segment in input.split(|&byte| byte == b'.') {
-        let decoded = anchorkit::sep10_jwt::base64url_decode(segment);
+        let decoded = anchorkit::base64url_decode(segment);
         if has_nonzero_trailing_bits(segment) {
             assert!(decoded.is_err());
         }

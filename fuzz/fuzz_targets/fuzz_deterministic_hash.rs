@@ -17,12 +17,12 @@ fuzz_target!(|data: &[u8]| {
     let bytes = Bytes::from_slice(&env, payload);
 
     // Must not panic regardless of input
-    let hash = anchorkit::deterministic_hash::compute_payload_hash(&env, &subject, timestamp, &bytes);
+    let hash = anchorkit::compute_payload_hash(&env, &subject, timestamp, &bytes);
 
     // Determinism: same inputs must always produce the same hash
-    let hash2 = anchorkit::deterministic_hash::compute_payload_hash(&env, &subject, timestamp, &bytes);
+    let hash2 = anchorkit::compute_payload_hash(&env, &subject, timestamp, &bytes);
     assert_eq!(hash, hash2, "hash is non-deterministic");
 
     // verify_payload_hash must agree with itself
-    assert!(anchorkit::deterministic_hash::verify_payload_hash(&hash, &hash));
+    assert!(anchorkit::verify_payload_hash(&hash, &hash));
 });
