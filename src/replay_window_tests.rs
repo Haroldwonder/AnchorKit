@@ -122,3 +122,29 @@ fn custom_window_zero_only_accepts_exact_timestamp() {
         );
     }
 }
+
+#[cfg(feature = "proptest-tests")]
+mod property_tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn prop_replay_window_accepts_within_bounds_and_rejects_outside(
+            window in 1u64..10_000u64,
+            offset in 0u64..10_000u64,
+        ) {
+            let (env, contract_id, keypair, issuer, subject) = setup(window);
+            let client = AnchorKitContractClient::new(&env, &contract_id);
+            let ts = NOW - offset;
+            let hash = payload_hash(&env, (offset % 250) as u8 + 1);
+            let sig = sign_attestation(&env, &keypair, &contract_id, &issuer, &subject, ts, &hash);
+            let res = client.try_submit_attestation(&issuer, &subject, &ts, &hash, &sig);
+            if offset <= window {
+                prop_assert!(res.is_ok());
+            } else {
+                prop_assert_eq!(res.unwrap_err().unwrap(), ErrorCode::InvalidTimestamp);
+            }
+        }
+    }
+}
