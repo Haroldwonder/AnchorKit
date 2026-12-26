@@ -5,7 +5,7 @@ interface PlaygroundBackgroundProps {
 
 export function PlaygroundBackground({ dark: D, neon }: PlaygroundBackgroundProps) {
   return (
-    <>
+    <div aria-hidden="true">
       <style>{`
         @keyframes playground-scanline-sweep {
           from { top: -10%; }
@@ -148,6 +148,6 @@ export function PlaygroundBackground({ dark: D, neon }: PlaygroundBackgroundProp
           />
         </>
       )}
-    </>
+    </div>
   );
 }
